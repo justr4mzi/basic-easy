@@ -153,7 +153,7 @@ async function load(fragment,refresh=false){
     if(!refresh&&state.profile&&fragment!==state.source&&!confirm('Remplacer les données importées sur cet appareil ?'))return;
     switchManual(p);state.profile=p;state.source=mode==='g'?fragment:null;qrGuid='';
     const saved=save();render();
-    if(!refresh)tab('home');
+    if(!refresh)tab('qr');
     if(saved)notice('Carnet mis à jour · '+p.visits.length+' visites importées.');
     else notice('Carnet affiché, mais non enregistré : stockage plein ou bloqué. Garde ton lien privé.');
   }catch{
@@ -216,10 +216,11 @@ async function gm2(p){
   return 'GM2:'+p.card+':'+qrGuid+':'+iat+':'+hash.slice(-8).toUpperCase();
 }
 async function drawQr(){
-  const p=state.profile,box=$('qrbox'),info=$('qrinfo'),meta=$('qrmeta'),tools=$('qrtools');
+  const p=state.profile,box=$('qrbox'),info=$('qrinfo'),meta=$('qrmeta'),tools=$('qrtools'),time=$('qrtime');
+  $('qrimport').hidden=!!(p&&p.card&&p.device);
   if(!p||!p.card||!p.device){
     box.replaceChildren();info.hidden=false;info.textContent='Importe ton lien privé pour afficher ton QR d’entrée. Il est calculé sur cet appareil, sans serveur.';
-    meta.hidden=true;tools.hidden=true;return;
+    meta.hidden=true;tools.hidden=true;time.hidden=true;return;
   }
   info.hidden=true;meta.hidden=false;tools.hidden=false;
   try{
@@ -227,8 +228,9 @@ async function drawQr(){
     const code=qrcode(0,'M');code.addData(payload);code.make();
     box.innerHTML=code.createSvgTag({cellSize:5,margin:20,scalable:true});
     meta.textContent='Carte '+p.card+' · nouveau code toutes les 5 secondes';
+    time.hidden=false;time.replaceChildren(el('i',''));  // relance la barre de 5 secondes
   }catch{
-    box.replaceChildren(el('p','QR indisponible sur cet appareil. Réessaie après un rechargement de la page.'));
+    time.hidden=true;box.replaceChildren(el('p','QR indisponible sur cet appareil. Réessaie après un rechargement de la page.'));
   }
 }
 async function wake(){
@@ -273,7 +275,7 @@ for(const name of ['fullscreenchange','webkitfullscreenchange'])document.addEven
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&qrFull)setFull(false)});
 // Deux onglets ouverts : l'un ne doit pas écraser les ajouts de l'autre.
 window.addEventListener('storage',e=>{if(e.key===store||e.key===null){state=read();render()}});
-render();if(startNotice)notice(startNotice);readHash();
+render();tab('qr');if(startNotice)notice(startNotice);readHash();
 if('serviceWorker' in navigator){
   if(navigator.serviceWorker.controller)navigator.serviceWorker.addEventListener('controllerchange',
     ()=>notice('Nouvelle version prête : ferme puis rouvre Basic Easy.'));

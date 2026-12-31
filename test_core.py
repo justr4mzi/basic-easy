@@ -9,7 +9,7 @@ import unittest
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch, AsyncMock
+from unittest.mock import patch, AsyncMock, Mock
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -141,7 +141,7 @@ class Checks(unittest.TestCase):
 
     def test_manifest(self):
         data = json.loads((version.ROOT / 'manifest.webmanifest').read_text(encoding='utf-8'))
-        self.assertEqual(data['theme_color'], '#142b29')
+        self.assertRegex(data['theme_color'], '^#[0-9a-f]{6}$')
         for icon in data['icons']:
             self.assertTrue((version.ROOT / icon['src']).is_file())
 
@@ -157,6 +157,38 @@ def gh(*answers):
 
 
 MISSING, FOUND = (1, b'', b'gh: Not Found (HTTP 404)'), (0, b'', b'')
+
+
+class LoginReturn(unittest.TestCase):
+    """Utilise une clé de registre et un dossier de test, jamais les vrais."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for name, value in (('ROOT', Path(tmp.name)), ('SCHEME_KEY', 'Software\\Classes\\basiceasy-test')):
+            p = patch.object(core, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_registration(self):
+        self.assertTrue(core.listen())
+        self.assertEqual(core.scheme_owner(), core.SCHEME_NAME)
+        core.unlisten()
+        self.assertIsNone(core.scheme_owner())
+
+    def test_other_application_is_kept(self):
+        core.winreg.SetValue(core.winreg.HKEY_CURRENT_USER, core.SCHEME_KEY, core.winreg.REG_SZ, 'Autre')
+        try:
+            self.assertFalse(core.listen())
+            core.unlisten()
+            self.assertEqual(core.scheme_owner(), 'Autre')
+        finally:
+            core.winreg.DeleteKey(core.winreg.HKEY_CURRENT_USER, core.SCHEME_KEY)
+
+    def test_delivery(self):
+        core.deliver('adresse-secrete')
+        self.assertNotIn(b'adresse-secrete', (core.ROOT / 'retour.dat').read_bytes())
+        self.assertEqual(core.take_return(), 'adresse-secrete')
+        self.assertIsNone(core.take_return())
 
 
 class GistChecks(unittest.TestCase):
@@ -232,7 +264,7 @@ class Window(unittest.TestCase):
     def setUp(self):
         self.root = tk.Tk()
         self.addCleanup(self.root.destroy)
-        for target, name in ((core, 'save'), (core, 'private_browser')):
+        for target, name in ((core, 'save'), (core, 'private_browser'), (core, 'listen'), (core, 'unlisten'), (core, 'take_return')):
             p = patch.object(target, name)
             setattr(self, name, p.start())
             self.addCleanup(p.stop)
@@ -244,12 +276,33 @@ class Window(unittest.TestCase):
     def test_qr_status(self):
         data = dict(name='A', plan='', club='', visits=[], updated='2026-12-31T10:00:00', card='V0', device='J0')
         app = BasicEasy.App(self.root, [dict(label='Test', key='00' * 32, qr='pending', data=data)])
-        self.assertFalse(any('Accès QR prêt' in t for t in self.texts(app.page)))
+        self.assertNotIn('Prêt', self.texts(app.page))
+        self.assertIn('Non confirmé par Basic-Fit', self.texts(app.page))
         app.current['qr'] = 'active'
         app.show()
-        self.assertTrue(any('Accès QR prêt' in t for t in self.texts(app.page)))
+        self.assertIn('Prêt', self.texts(app.page))
         self.root.update()
         self.assertGreaterEqual(app.page.winfo_height(), app.page.winfo_reqheight())
+
+    def test_automatic_login(self):
+        self.take_return.return_value = None
+        app = BasicEasy.App(self.root, [])
+        challenge = core.start_login()
+        with patch.object(BasicEasy.simpledialog, 'askstring', return_value='Test'), \
+                patch.object(core, 'start_login', return_value=challenge):
+            app.add()
+        browser = app.browser = Mock(**{'poll.return_value': None})
+        with patch.object(app, 'run') as run:
+            app.receive(core.REDIRECT_URI + '?code=abc&state=autre')
+            run.assert_not_called()
+            self.assertIsNotNone(app.receive)
+            self.take_return.return_value = core.REDIRECT_URI + '?code=abc&state=' + challenge.state
+            app.tick()
+            run.assert_called_once_with('sync', ('abc', challenge.verifier))
+        browser.terminate.assert_called_once()
+        self.unlisten.assert_called()
+        self.assertIsNone(app.receive)
+        self.assertEqual([p['label'] for p in app.profiles], ['Test'])
 
     def test_cancelled_account_is_not_saved(self):
         app = BasicEasy.App(self.root, [])

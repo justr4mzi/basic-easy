@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#142b29">
+<meta name="theme-color" content="#ffffff">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Basic Easy</title>
@@ -17,26 +17,26 @@
 <header><div class="wrap"><img src="icon-192.png" width="38" alt="">Basic Easy<button id="install">Installer</button></div></header>
 <main class="wrap">
 <div role="status" id="status" hidden></div>
-<nav><button data-tab="home" aria-pressed="true">Aperçu</button><button data-tab="qr">Accès</button><button data-tab="history">Visites</button><button data-tab="friend">Inviter</button><button data-tab="settings">Compte</button></nav>
-<section id="home">
+<nav><button data-tab="qr" aria-pressed="true">Mon QR</button><button data-tab="home">Aperçu</button><button data-tab="history">Visites</button><button data-tab="friend">Inviter</button><button data-tab="settings">Compte</button></nav>
+<section id="home" hidden>
 <article class="hero">
-<span class="tag" id="plan">MON CARNET</span>
+<span id="plan">Mon carnet</span>
 <h1 id="hello">Mes entraînements</h1>
 <div id="club">Retrouve tes visites et ton QR d’entrée au club.</div>
 <div class="stats"><div><strong id="monthly">0</strong>ce mois</div><div><strong id="weekly">0</strong>cette semaine</div><div><strong id="total">0</strong>au total</div></div>
 </article>
 <article id="start"><h2>Relier mon PC</h2><p>Ouvre le lien privé créé par BasicEasy.exe ou colle-le ici. Tu peux aussi tenir ton carnet à la main.</p><button class="primary" data-tab="settings">Importer mon lien</button></article>
 <article><div class="row"><h2>Les 7 derniers jours</h2><small>Entrées</small></div><div id="graph"></div></article>
-<article><div class="row"><h2>Dernières visites</h2><button data-tab="history">Tout voir →</button></div><div id="recent"></div></article>
-<button class="wide" data-tab="qr">Ouvrir mon QR d’entrée ↗</button>
+<article><div class="row"><h2>Dernières visites</h2><button data-tab="history">Tout voir</button></div><div id="recent"></div></article>
+<button class="wide" data-tab="qr">Ouvrir mon QR d’entrée</button>
 </section>
-<section id="qr" hidden>
-<h1>Entrée au club</h1>
+<section id="qr">
 <article>
-<span class="tag">QR D'ENTRÉE</span>
-<h2>Mon QR d'accès</h2>
+<h1>Mon QR d’entrée</h1>
 <p id="qrinfo">Importe ton lien privé pour afficher ton QR d’entrée. Il est calculé sur cet appareil, sans serveur.</p>
+<button class="primary" id="qrimport" data-tab="settings" hidden>Importer mon lien</button>
 <div id="qrbox"></div>
+<div id="qrtime" hidden></div>
 <p id="qrmeta" hidden></p>
 <div class="row" id="qrtools" hidden><button id="qrfs">Plein écran</button><button id="qrstop">Réduire</button></div>
 </article>
@@ -51,17 +51,17 @@
 </section>
 <section id="friend" hidden>
 <h1>À deux au club</h1>
-<article><span class="tag">01 · AJOUTER UN AMI</span><h2>Inviter un ami</h2>
+<article><h2>Inviter un ami</h2>
 <p>L’invitation passe par Basic-Fit, pas par Basic Easy : tu ajoutes ton ami à ta liste d’amis officielle, Basic-Fit crée son lien d’inscription, et ton ami reçoit son propre QR code.</p>
 <ol><li>Ouvre Mon Basic-Fit et connecte-toi.</li><li>Rubrique « S’entraîner ensemble », puis « Ajouter un ami à votre liste ».</li><li>Copie le lien d’inscription que Basic-Fit te donne, et colle-le ici.</li></ol>
 <a class="primary" href="https://my.basic-fit.com/" target="_blank" rel="noopener noreferrer">Ouvrir Mon Basic-Fit ↗</a>
 <p id="rules"></p></article>
-<article><span class="tag">02 · LIEN À PARTAGER</span><h2>QR du lien d’inscription</h2>
+<article><h2>QR du lien d’inscription</h2>
 <p>Colle le lien d’inscription Basic-Fit : tu obtiens un QR à faire scanner, ou tu envoies le lien tel quel par SMS, WhatsApp ou mail. Ton ami remplit le formulaire une seule fois (nom, date de naissance, mail) et confirme depuis son adresse.</p>
 <label>Lien d’inscription Basic-Fit<input id="invite" type="url" autocomplete="off" placeholder="https://member.basic-fit.com/friends/…"></label>
 <button class="primary" id="generate">Créer le QR d’invitation</button>
 <div id="output" hidden><div id="inviteqr"></div><b>Lien d’inscription · à scanner ou à envoyer</b><p>Une fois inscrit, ton ami reçoit de Basic-Fit son QR personnel. Ce lien-ci sert uniquement à son inscription.</p><button id="share">Partager le lien</button> <button id="copy">Copier</button></div></article>
-<article><span class="tag">03 · SON QR PERSONNEL</span><h2>Comment ton ami entre</h2>
+<article><h2>Comment ton ami entre</h2>
 <p>Basic-Fit fournit à ton ami son QR personnel : il ne change pas tant qu’il figure dans ta liste d’amis. Au club, tu entres d’abord, puis ton ami scanne son QR dans les 15 minutes qui suivent ton passage.</p>
 <p>À partir de 16 ans ; de 16 à 18 ans, accord des parents au club. Ton ami n’a pas besoin d’abonnement.</p>
 <p><a href="https://www.basic-fit.com/fr-fr/invite-un-ami" target="_blank" rel="noopener noreferrer">Conditions en France ↗</a></p></article>

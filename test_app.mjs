@@ -19,13 +19,13 @@ class El{
 function page({stored=null,full=false,answer=true}={}){
   const ids={},data=new Map(stored===null?[]:[['basiceasy.v1',stored]]),docEvents={},winEvents={},locks=[];
   for(const [,tag,id] of html.matchAll(/<(\w+)[^>]*\bid="([^"]+)"/g))ids[id]=new El(tag);
-  const sections=['home','qr','history','friend','settings'].map(id=>{const e=ids[id];e.id=id;e.hidden=id!=='home';return e});
+  const sections=['home','qr','history','friend','settings'].map(id=>{const e=ids[id];e.id=id;e.hidden=id!=='qr';return e});
   const box={full};
   const document={hidden:false,body:new El('body'),getElementById:id=>{assert.ok(ids[id],'id absent de index.html : '+id);return ids[id]},
     createElement:t=>new El(t),querySelectorAll:s=>s==='section'?sections:[],addEventListener:(n,f)=>(docEvents[n]??=[]).push(f)};
   const window={scrollTo(){},addEventListener:(n,f)=>(winEvents[n]??=[]).push(f)};
   const ctx=vm.createContext({document,window,console,URL,Blob,Response,TextEncoder,DecompressionStream,Uint8Array,crypto,atob,AbortSignal,
-    setTimeout:()=>0,clearTimeout(){},setInterval:()=>1,clearInterval(){},confirm:()=>answer,prompt(){},matchMedia:()=>({matches:false}),
+    setTimeout:()=>0,clearTimeout(){},setInterval:(f,ms)=>{box.every=ms;return 1},clearInterval(){},confirm:()=>answer,prompt(){},matchMedia:()=>({matches:false}),
     history:{replaceState(){}},location:{href:'https://exemple.test/app/',hash:''},fetch:async()=>{throw Error('réseau coupé')},
     Option:class{constructor(t,v){this.text=t;this.value=v}},
     navigator:{onLine:true,wakeLock:{request:async()=>{const l={released:false,release(){this.released=true}};locks.push(l);return l}}},
@@ -80,6 +80,13 @@ test('un lien qui échoue peut être réessayé',async()=>{
   await p.run(`load('${fragment}')`);
   assert.equal(p.ids.private.value,'https://exemple.test/app/#'+fragment);
 });
+test('la page s’ouvre sur le QR, renouvelé toutes les 5 secondes',async()=>{
+  const vide=page();await wait();
+  assert.equal(vide.ids.qr.hidden,false);assert.equal(vide.ids.home.hidden,true);assert.equal(vide.ids.qrimport.hidden,false);
+  const p=page({stored:JSON.stringify({manual:[],profile:profile('V1'),source:null})});await wait();
+  assert.match(p.ids.qrbox.innerHTML,/^<svg/);assert.equal(p.ids.qrimport.hidden,true);assert.equal(p.box.every,5000);
+  await open(p,profile('V2'));assert.equal(p.ids.qr.hidden,false);
+});
 test('QR au format GM2',async()=>{
   const p=page();p.run('Date.now=()=>1762457896000;qrGuid="QVV"');
   const got=await p.run(`gm2({card:'V012345678',device:'3da383d35b560fbc4749f8e6a28d29cdac3d'})`);
@@ -88,11 +95,11 @@ test('QR au format GM2',async()=>{
   assert.equal(await p.run(`gm2({card:'V1',device:'${device}'})`),'GM2:V1:QVV:1762457893:'+hash);
 });
 test("l'écran reste allumé après un retour sur la page",async()=>{
-  const p=page();await open(p,profile('V1'));p.run("tab('qr')");await wait();
-  assert.equal(p.locks.length,1);assert.match(p.ids.qrbox.innerHTML,/^<svg/);
-  p.locks[0].released=true;p.fire('visibilitychange');await wait();assert.equal(p.locks.length,2);
-  p.ids.qrfs.onclick();p.ids.qrstop.onclick();await wait();assert.equal(p.locks.at(-1).released,false);
-  p.run("tab('home')");assert.equal(p.locks.at(-1).released,true);
+  const p=page(),active=()=>p.locks.filter(l=>!l.released).length;await open(p,profile('V1'));await wait();
+  assert.equal(active(),1);
+  p.locks.forEach(l=>l.released=true);p.fire('visibilitychange');await wait();assert.equal(active(),1);
+  p.ids.qrfs.onclick();p.ids.qrstop.onclick();await wait();assert.equal(active(),1);
+  p.run("tab('home')");assert.equal(active(),0);
 });
 test("plein écran sans l'API Fullscreen",async()=>{
   const p=page();await open(p,profile('V1'));p.run("tab('qr')");

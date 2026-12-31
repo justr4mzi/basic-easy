@@ -8,9 +8,11 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
+import winreg
 from datetime import datetime, date
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -26,7 +28,7 @@ SITE = 'https://justr4mzi.github.io/basic-easy/'
 ROOT = Path(os.environ['LOCALAPPDATA']) / 'BasicEasy'
 OLD_ROOT = Path(os.environ['LOCALAPPDATA']) / 'FitCarnet'
 FILE = ROOT / 'profils.dat'
-VERSION = '0.2.0'
+VERSION = '0.3.0'
 
 DEVICE_RE = re.compile(r'J[0-9a-f]{36}')
 SECURE_RE = re.compile(r'X[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}')
@@ -76,7 +78,72 @@ def clean_temp():
             pass
 
 
-def private_browser(url):
+# -- Retour de connexion : pendant la connexion seulement, Windows confie l'adresse
+#    com.basicfit.trainingapp:/… à Basic Easy, qui la transmet à la fenêtre déjà ouverte.
+SCHEME = REDIRECT_URI.split(':', 1)[0]
+SCHEME_KEY = 'Software\\Classes\\' + SCHEME
+SCHEME_NAME = 'URL:Basic Easy'
+
+
+def launch_command():
+    if getattr(sys, 'frozen', False):
+        return f'"{sys.executable}" "%1"'
+    return f'"{sys.executable}" "{Path(__file__).with_name("BasicEasy.py")}" "%1"'
+
+
+def scheme_owner():
+    try:
+        return winreg.QueryValue(winreg.HKEY_CURRENT_USER, SCHEME_KEY)
+    except OSError:
+        return None
+
+
+def listen():
+    """Prépare la réception automatique. Renvoie False si une autre application l'assure déjà."""
+    take_return()
+    if scheme_owner() not in (None, SCHEME_NAME):
+        return False
+    try:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, SCHEME_KEY) as key:
+            winreg.SetValueEx(key, '', 0, winreg.REG_SZ, SCHEME_NAME)
+            winreg.SetValueEx(key, 'URL Protocol', 0, winreg.REG_SZ, '')
+            with winreg.CreateKey(key, 'shell\\open\\command') as command:
+                winreg.SetValueEx(command, '', 0, winreg.REG_SZ, launch_command())
+        return True
+    except OSError:
+        return False
+
+
+def unlisten():
+    if scheme_owner() == SCHEME_NAME:
+        for tail in ('\\shell\\open\\command', '\\shell\\open', '\\shell', ''):
+            try:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, SCHEME_KEY + tail)
+            except OSError:
+                pass
+    take_return()
+
+
+def deliver(address):
+    """Appelé par l'instance que Windows lance avec l'adresse de retour."""
+    ROOT.mkdir(exist_ok=True, parents=True)
+    tmp = ROOT / 'retour.tmp'
+    tmp.write_bytes(win32crypt.CryptProtectData(address.encode(), 'BasicEasy', None, None, None, 1))
+    tmp.replace(ROOT / 'retour.dat')
+
+
+def take_return():
+    """Lit puis efface l'adresse reçue ; renvoie None s'il n'y en a pas."""
+    path = ROOT / 'retour.dat'
+    try:
+        data = path.read_bytes()
+        path.unlink()
+        return win32crypt.CryptUnprotectData(data, None, None, None, 1)[1].decode()
+    except Exception:
+        return None
+
+
+def private_browser(url, opened=lambda process: None):
     choices = [('Microsoft/Edge/Application/msedge.exe', '--inprivate'),
                ('Google/Chrome/Application/chrome.exe', '--incognito')]
     for path, flag in choices:
@@ -84,9 +151,12 @@ def private_browser(url):
             exe = Path(os.environ.get(root, '')) / path
             if exe.is_absolute() and exe.is_file():
                 with tempfile.TemporaryDirectory(prefix='BasicEasy-', ignore_cleanup_errors=True) as tmp:
-                    subprocess.run([str(exe), flag, '--user-data-dir='+tmp, '--no-first-run',
-                                    '--no-default-browser-check', '--disable-sync', '--new-window', url],
-                                   creationflags=subprocess.CREATE_NO_WINDOW)
+                    process = subprocess.Popen([str(exe), flag, '--user-data-dir='+tmp, '--no-first-run',
+                                                '--no-default-browser-check', '--disable-sync', '--new-window', url],
+                                               creationflags=subprocess.CREATE_NO_WINDOW)
+                    opened(process)
+                    process.wait()
+                    time.sleep(1)  # laisse le navigateur libérer ses fichiers
                 return
     raise FileNotFoundError('Navigateur')
 

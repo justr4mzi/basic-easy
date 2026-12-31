@@ -8,24 +8,39 @@ import threading
 import time
 import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox, simpledialog
+from tkinter import messagebox, simpledialog, ttk
 
 from basicfit import BasicFitAuthError, BasicFitNetworkError
 import core
 
-DARK, GREEN, PAPER, MUTE, LIME = '#142b29', '#1b5545', '#f4f6f1', '#526862', '#c0fa77'
+INK, MUTE, LINE = '#1c211f', '#66706b', '#dfe3e0'
+PAPER, SIDE, PICKED = '#ffffff', '#f4f5f4', '#e4e9e6'
+GREEN, GREEN_DARK, WARN, RED = '#1b5545', '#123d32', '#a45b00', '#a5372c'
 NAME = 'Basic Easy'
 
 
-def label(parent, text, size=11, color=DARK, bold=False, **kw):
-    return tk.Label(parent, text=text, bg=parent['bg'], fg=color, justify='left', anchor='w',
+def label(parent, text, size=10, color=INK, bold=False, **kw):
+    return tk.Label(parent, text=text, bg=parent['bg'], fg=color, justify='left', anchor='w', padx=0,
                     font=('Segoe UI', size, 'bold' if bold else 'normal'), **kw)
 
 
-def button(parent, text, action, bg=GREEN, fg='white'):
-    return tk.Button(parent, text=text, command=action, bg=bg, fg=fg, bd=0, padx=14, pady=9,
-                     activebackground=LIME, activeforeground=DARK, cursor='hand2',
-                     font=('Segoe UI', 10, 'bold'), relief='flat')
+def button(parent, text, action, kind='plain'):
+    """kind : main (action principale), plain (bordure) ou text (simple texte)."""
+    bg, fg, hover, border = {
+        'main': (GREEN, 'white', GREEN_DARK, GREEN),
+        'plain': (PAPER, INK, SIDE, '#c9cfcb'),
+        'text': (parent['bg'], GREEN, PICKED, parent['bg']),
+        'danger': (parent['bg'], RED, '#f8eae8', parent['bg'])}[kind]
+    frame = tk.Frame(parent, bg=border, padx=1, pady=1)
+    inner = tk.Button(frame, text=text, command=action, bg=bg, fg=fg, bd=0, padx=2 if kind in ('text', 'danger') else 12, pady=5, relief='flat',
+                      activebackground=hover, activeforeground=fg, cursor='hand2', font=('Segoe UI', 10))
+    inner.pack(fill='both', expand=True)
+    inner.bind('<Enter>', lambda e: inner.config(bg=hover))
+    inner.bind('<Leave>', lambda e: inner.config(bg=bg))
+    inner.bind('<FocusIn>', lambda e: frame.config(bg=INK))
+    inner.bind('<FocusOut>', lambda e: frame.config(bg=border))
+    frame.set_text = lambda value: inner.config(text=value)
+    return frame
 
 
 class App:
@@ -33,6 +48,7 @@ class App:
         self.root, self.profiles = root, profiles
         self.current = profiles[0] if profiles else None
         self.busy = False
+        self.receive = self.browser = None  # connexion en cours
         self.events = queue.Queue()
         root.title(f'{NAME} {core.VERSION}')
         root.configure(bg=PAPER)
@@ -40,11 +56,12 @@ class App:
         # Les textes suivent l'échelle de Windows (125 %, 150 %…) : la fenêtre aussi.
         self.scale = max(1, float(root.tk.call('tk', 'scaling')) * 72 / 96)
         self.fit(860, 590)
-        self.side = tk.Frame(root, bg=DARK, width=int(224 * self.scale))
+        self.side = tk.Frame(root, bg=SIDE, width=int(210 * self.scale))
         self.side.pack(side='left', fill='y')
         self.side.pack_propagate(False)
+        tk.Frame(root, bg=LINE, width=1).pack(side='left', fill='y')
         self.page = tk.Frame(root, bg=PAPER)
-        self.page.pack(fill='both', expand=True, padx=30, pady=18)
+        self.page.pack(fill='both', expand=True, padx=32, pady=24)
         root.protocol('WM_DELETE_WINDOW', self.close)
         self.show()
         self.tick()
@@ -60,21 +77,33 @@ class App:
     def fit_page(self):
         """Agrandit la fenêtre si la page affichée est plus haute qu'elle."""
         self.root.update_idletasks()
-        self.fit(max(860, (self.page.winfo_reqwidth() + self.side.winfo_reqwidth() + 60) / self.scale),
-                 max(590, (self.page.winfo_reqheight() + 36) / self.scale))
+        self.fit(max(860, (self.page.winfo_reqwidth() + self.side.winfo_reqwidth() + 66) / self.scale),
+                 max(590, (self.page.winfo_reqheight() + 48) / self.scale))
 
     def close(self):
         if self.busy:
             messagebox.showinfo(NAME, 'Attends la fin de la mise à jour.')
         else:
+            self.end_login()
             self.root.destroy()
 
     def tick(self):
         try:
             while not self.events.empty():
                 self.events.get()()
+            address = core.take_return() if self.receive else None
+            if address:
+                self.receive(address)
         finally:  # une erreur ne doit pas figer l'interface
             self.root.after(100, self.tick)
+
+    def end_login(self):
+        """Arrête d'attendre le retour et ferme la fenêtre privée ouverte par l'application."""
+        if self.receive:
+            core.unlisten()
+        browser, self.receive, self.browser = self.browser, None, None
+        if browser and browser.poll() is None:
+            browser.terminate()
 
     def save(self):
         core.save(self.profiles)
@@ -112,16 +141,17 @@ class App:
             self.select(self.profiles[0] if self.profiles else None)
 
     def show(self, note=''):
+        self.end_login()
         for panel in [self.side, self.page]:
             for widget in panel.winfo_children():
                 widget.destroy()
-        label(self.side, NAME, 21, LIME, True).pack(anchor='w', padx=20, pady=24)
-        button(self.side, '+  Ajouter un compte', self.add, LIME, DARK).pack(fill='x', padx=14)
-        label(self.side, 'MES PROFILS', 9, '#bed1c9', True).pack(anchor='w', padx=20, pady=(28, 8))
-        label(self.side, 'Données locales chiffrées\navec ton compte Windows', 9, '#bed1c9').pack(side='bottom', padx=10, pady=19)
-        self.names = tk.Listbox(self.side, bg=DARK, fg='white', font=('Segoe UI', 13),
-                                bd=0, highlightthickness=0, selectbackground=GREEN, activestyle='none', exportselection=False)
-        self.names.pack(fill='both', expand=True, padx=18)
+        label(self.side, NAME, 13, INK, True).pack(anchor='w', padx=18, pady=(20, 18))
+        button(self.side, 'Ajouter un compte', self.add, 'text').pack(side='bottom', anchor='w', padx=15, pady=12)
+        if self.profiles:
+            label(self.side, 'Comptes', 9, MUTE).pack(anchor='w', padx=18, pady=(0, 4))
+        self.names = tk.Listbox(self.side, bg=SIDE, fg=INK, font=('Segoe UI', 11), bd=0, highlightthickness=0,
+                                selectbackground=PICKED, selectforeground=INK, activestyle='none', exportselection=False)
+        self.names.pack(fill='both', expand=True, padx=8)
         for i, p in enumerate(self.profiles):
             self.names.insert('end', '  '+p['label'])
             if p is self.current:
@@ -129,64 +159,98 @@ class App:
                 self.names.see(i)
         self.names.bind('<<ListboxSelect>>', lambda e: self.select(self.profiles[self.names.curselection()[0]]) if self.names.curselection() and not self.busy else None)
         p = self.current
-        self.line('CARNET ET ACCÈS QR    /    WINDOWS', 9, GREEN, True)
-        self.line(p['label'] if p else 'Bienvenue dans '+NAME, 21, DARK, True)
+        self.line(p['label'] if p else 'Bienvenue', 20, INK, True)
         if note:
             self.line(note, 10, GREEN, True)
         if not p:
-            self.line('Retrouve tes visites et ton QR d’entrée au club sur ton téléphone. Ajoute un profil par compte Basic-Fit, puis ouvre ton lien privé dans Safari.')
-            self.line('La connexion se fait sur le site de Basic-Fit dans une fenêtre privée dédiée. Ton mot de passe reste dans le navigateur.')
-            button(self.page, 'Ajouter mon premier compte', self.add).pack(anchor='w', pady=14)
+            self.line('Ajoute ton compte Basic-Fit pour retrouver tes visites et ton QR d’entrée sur ton téléphone.')
+            self.line('Tu te connectes sur le site de Basic-Fit, dans une fenêtre privée. L’application ne voit jamais ton mot de passe.')
+            button(self.page, 'Ajouter mon compte', self.add, 'main').pack(anchor='w', pady=14)
         elif 'data' in p:
-            d = p['data']
-            self.line('  ·  '.join(x for x in (d['name'], d['plan'], d['club']) if x), 12, GREEN, True)
-            self.line(f"{len(d['visits'])} visites  ·  Dernier relevé le {d['updated'][8:10]}/{d['updated'][5:7]}/{d['updated'][:4]} à {d['updated'][11:16]}")
-            ready = d.get('card') and d.get('device')
-            if ready and p.get('qr') == 'active':
-                self.line('Accès QR prêt : le lien privé affiche ton QR d’entrée, renouvelé toutes les 5 secondes.', 13, DARK, True)
-            elif ready:
-                self.line('QR d’entrée non confirmé par Basic-Fit : le portique peut le refuser. Actualise pour réessayer l’activation.', 13, '#99423a', True)
-            else:
-                self.line('QR d’entrée indisponible pour l’instant. Actualise pour réessayer l’activation.', 13, '#99423a', True)
-            self.line('Lien privé synchronisé' if p.get('gist') else 'Lien privé · copie ponctuelle', 13, DARK, True)
-            url = core.link(p)
-            field = tk.Entry(self.page, font=('Segoe UI', 11), relief='flat', readonlybackground='white', fg=DARK)
-            field.insert(0, url)
-            field.configure(state='readonly')
-            field.pack(fill='x', ipady=9, pady=5)
-
-            def copy():
-                self.root.clipboard_clear()
-                self.root.clipboard_append(url)
-                copy_btn.config(text='Copié')
-
-            actions = self.row()
-            copy_btn = button(actions, 'Copier le lien', copy)
-            copy_btn.pack(side='left', padx=(0, 8))
-            button(actions, 'Actualiser', lambda: self.run('sync')).pack(side='left')
-            button(actions, 'Reconnecter', self.login, '#e1e9df', DARK).pack(side='left', padx=8)
-            self.line('Ce lien donne accès à ton carnet et à ton QR. Garde-le privé. '+('Actualise sur le PC pour mettre à jour le même lien.' if p.get('gist') else 'Après une mise à jour, recopie le nouveau lien.'))
-            tools = self.row()
-            if p.get('gist'):
-                button(tools, 'Couper le lien synchronisé', self.stop, '#e1e9df', DARK).pack(side='left', padx=(0, 8))
-            else:
-                button(tools, 'Garder le même lien avec GitHub', self.enable, '#e1e9df', DARK).pack(side='left', padx=(0, 8))
-            button(tools, 'Renouveler l’accès QR', self.renew, '#e1e9df', DARK).pack(side='left')
+            self.account(p)
         else:
-            self.line('Connecte-toi pour importer ton abonnement, ton historique et activer l’accès QR.')
-            button(self.page, 'Connexion privée à Basic-Fit', self.login).pack(anchor='w', pady=12)
-        if p:
-            button(self.page, 'Supprimer le profil', self.remove, PAPER, '#99423a').pack(anchor='w')
-        self.line('Application indépendante de Basic-Fit. Le QR d’entrée est généré sur ton téléphone, à partir de ton lien privé.', 9)
+            self.line('Connecte-toi pour importer ton abonnement, tes visites et ton accès QR.')
+            button(self.page, 'Se connecter à Basic-Fit', self.login, 'main').pack(anchor='w', pady=(12, 24))
+            button(self.page, 'Supprimer le profil', self.remove, 'danger').pack(anchor='w')
         self.fit_page()
 
-    def row(self):
+    def account(self, p):
+        d = p['data']
+        self.line(', '.join(x for x in (d['name'], d['plan'], d['club']) if x), 11)
+        ready = d.get('card') and d.get('device')
+        table = tk.Frame(self.page, bg=PAPER)
+        table.pack(fill='x', pady=(14, 0))
+        when = d['updated']
+        if ready and p.get('qr') == 'active':
+            state = 'Prêt', GREEN
+        elif ready:
+            state = 'Non confirmé par Basic-Fit', WARN
+        else:
+            state = 'Indisponible', RED
+        self.fact(table, 'QR d’entrée', *state)
+        self.fact(table, 'Visites', str(len(d['visits'])))
+        self.fact(table, 'Dernière mise à jour', f'{when[8:10]}/{when[5:7]}/{when[:4]} à {when[11:16]}')
+        if state[0] != 'Prêt':
+            self.line('Le portique peut refuser ton QR. Actualise pour réessayer l’activation.', 10, state[1])
+        actions = self.row(14)
+        button(actions, 'Actualiser', lambda: self.run('sync'), 'main').pack(side='left', padx=(0, 8))
+        button(actions, 'Se reconnecter', self.login).pack(side='left')
+
+        self.line('Lien pour ton téléphone', 12, INK, True)
+        url = core.link(p)
+        share = self.row(4)
+        field = tk.Entry(share, font=('Segoe UI', 10), relief='flat', readonlybackground=SIDE, fg=MUTE,
+                         highlightthickness=1, highlightbackground=LINE, highlightcolor=GREEN)
+        field.insert(0, url)
+        field.configure(state='readonly')
+
+        def copy():
+            self.root.clipboard_clear()
+            self.root.clipboard_append(url)
+            copy_btn.set_text('Copié')
+
+        copy_btn = button(share, 'Copier le lien', copy)
+        copy_btn.pack(side='right', padx=(8, 0))
+        field.pack(side='left', fill='both', expand=True)
+        self.line('Il donne accès à ton carnet et à ton QR : garde-le pour toi. '
+                  + ('Il reste le même après chaque mise à jour.' if p.get('gist')
+                     else 'Après une mise à jour, recopie le nouveau lien.'))
+        tools = self.row(2)
+        if p.get('gist'):
+            button(tools, 'Couper le lien synchronisé', self.stop, 'text').pack(side='left')
+        else:
+            button(tools, 'Garder le même lien avec GitHub', self.enable, 'text').pack(side='left')
+        button(tools, 'Renouveler l’accès QR', self.renew, 'text').pack(side='left', padx=20)
+        tk.Frame(self.page, bg=LINE, height=1).pack(fill='x', pady=(14, 8))
+        button(self.page, 'Supprimer le profil', self.remove, 'danger').pack(anchor='w')
+
+    def fact(self, table, name, value, color=INK):
+        row = tk.Frame(table, bg=PAPER)
+        row.pack(fill='x')
+        label(row, name, 10, MUTE).pack(side='left', pady=7)
+        label(row, value, 10, color, True).pack(side='right', pady=7)
+        tk.Frame(table, bg=LINE, height=1).pack(fill='x')
+
+    def row(self, space=8):
         frame = tk.Frame(self.page, bg=PAPER)
-        frame.pack(fill='x', pady=6)
+        frame.pack(fill='x', pady=space)
         return frame
 
-    def line(self, text, size=11, color=MUTE, bold=False):
-        label(self.page, text, size, color, bold, wraplength=int(540 * self.scale)).pack(anchor='w', pady=5)
+    def line(self, text, size=10, color=MUTE, bold=False):
+        label(self.page, text, size, color, bold, wraplength=int(540 * self.scale)).pack(anchor='w', pady=3)
+
+    def wait(self, text):
+        self.line(text, 11, GREEN, True)
+        style = ttk.Style(self.root)
+        style.theme_use('clam')
+        style.configure('Wait.Horizontal.TProgressbar', background=GREEN, troughcolor=PICKED, borderwidth=0,
+                        lightcolor=GREEN, darkcolor=GREEN, bordercolor=PICKED, thickness=4)
+        holder = tk.Frame(self.page, bg=PICKED, height=4)
+        holder.pack(fill='x', pady=(6, 18))
+        holder.pack_propagate(False)
+        bar = ttk.Progressbar(holder, mode='indeterminate', style='Wait.Horizontal.TProgressbar')
+        bar.pack(fill='both', expand=True)
+        bar.start(15)
 
     def enable(self):
         if messagebox.askyesno('Synchronisation facultative',
@@ -213,37 +277,55 @@ class App:
         for w in self.page.winfo_children():
             w.destroy()
         challenge = core.start_login()
+        automatic = core.listen()
         started = time.monotonic()
-        self.line('CONNEXION PRIVÉE', 9, GREEN, True)
-        self.line(self.current['label'], 22, DARK, True)
-        self.line('1. Dans la fenêtre privée, vérifie le domaine login.basic-fit.com puis connecte-toi. Ne saisis jamais ton mot de passe dans '+NAME+'.')
-        self.line('2. Si le navigateur affiche l’adresse de retour après validation, copie-la entièrement. Elle doit commencer par '+core.REDIRECT_URI+'.')
-        self.line('3. Colle cette adresse ici uniquement. Ferme ensuite la fenêtre privée. Ne partage jamais cette adresse.')
-        box = tk.Entry(self.page, show='•', font=('Segoe UI', 12), relief='flat')
-        box.pack(fill='x', ipady=10, pady=10)
+        self.line('Connexion à Basic-Fit', 20, INK, True)
+        self.line('Une fenêtre privée s’ouvre sur login.basic-fit.com. Connecte-toi avec ton e-mail et ton mot de passe.', 11)
+        if automatic:
+            self.line('Quand le navigateur demande d’ouvrir '+('BasicEasy.exe' if getattr(sys, 'frozen', False) else 'Python')+', clique sur « Ouvrir ». Le reste est automatique.', 11)
+            self.wait('En attente de ta connexion')
+            self.line('Rien ne se passe ?', 11, INK, True)
+        self.line('Copie l’adresse affichée par le navigateur après la connexion et colle-la ici. Elle commence par '+core.REDIRECT_URI+'. Ne la partage jamais.')
+        box = tk.Entry(self.page, show='•', font=('Segoe UI', 11), relief='flat', bg=SIDE,
+                       highlightthickness=1, highlightbackground=LINE, highlightcolor=GREEN)
+        box.pack(fill='x', ipady=6, pady=8)
 
-        def finish():
+        def finish(address=None):
             try:
                 if time.monotonic()-started > 600:
                     return self.cancel('Session expirée. Relance la connexion.')
-                code = core.redirect_code(box.get(), challenge)
+                code = core.redirect_code(address or box.get(), challenge)
             except ValueError:
+                if address:  # retour d'une autre connexion : on continue d'attendre
+                    return
                 return messagebox.showwarning('Connexion', 'Retour incomplet ou lié à une autre connexion. Vérifie l’adresse.')
             box.delete(0, 'end')
+            self.end_login()
+            self.root.deiconify()
+            self.root.lift()
+            self.root.focus_force()
             if not any(p is self.current for p in self.profiles):
                 self.profiles.append(self.current)
                 self.save()
             self.run('sync', (code, challenge.verifier))
 
         actions = self.row()
-        button(actions, 'Charger mes données', finish).pack(side='left')
-        button(actions, 'Annuler', self.cancel, '#e1e9df', DARK).pack(side='left', padx=10)
-        self.line('Si le navigateur ne montre aucune adresse de retour, l’import est indisponible dans cette session. Le carnet manuel reste utilisable.', 10)
+        button(actions, 'Charger mes données', finish, 'plain' if automatic else 'main').pack(side='left')
+        button(actions, 'Annuler', self.cancel, 'text').pack(side='left', padx=16)
         self.fit_page()
+        self.receive = finish
+
+        def opened(process):
+            def keep():
+                if self.receive is finish:
+                    self.browser = process
+                else:  # connexion annulée pendant l'ouverture
+                    process.terminate()
+            self.events.put(keep)
 
         def open_window():
             try:
-                core.private_browser(challenge.authorize_url)
+                core.private_browser(challenge.authorize_url, opened)
             except OSError:
                 self.events.put(lambda: messagebox.showerror(NAME, 'Edge ou Chrome est requis pour la fenêtre privée.'))
         threading.Thread(target=open_window, daemon=True).start()
@@ -256,8 +338,8 @@ class App:
         self.names.config(state='disabled')
         for w in self.page.winfo_children():
             w.destroy()
-        self.line('Mise à jour en cours…', 20, DARK, True)
-        self.line(p['label'])
+        self.line(p['label'], 20, INK, True)
+        self.wait('Mise à jour en cours')
 
         def work():
             result = 'Mise à jour terminée.'
@@ -293,6 +375,9 @@ class App:
 
 
 if __name__ == '__main__':
+    if len(sys.argv) > 1 and sys.argv[1].startswith(core.REDIRECT_URI):
+        core.deliver(sys.argv[1])  # lancé par le navigateur à la fin de la connexion
+        sys.exit(0)
     ctypes.windll.user32.SetProcessDPIAware()
     if '--self-test' in sys.argv:  # avant le verrou : le test doit tourner même si l'application est ouverte
         root = tk.Tk()
@@ -305,6 +390,7 @@ if __name__ == '__main__':
     if ctypes.windll.kernel32.GetLastError() == 183:
         sys.exit(0)
     root = tk.Tk()
+    core.unlisten()  # reste éventuel d'une fermeture brutale
     threading.Thread(target=core.clean_temp, daemon=True).start()
     try:
         profiles = core.load()

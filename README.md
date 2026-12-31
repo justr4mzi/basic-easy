@@ -31,14 +31,14 @@
 
 1. Télécharge `BasicEasy.exe` depuis les [Releases](../../releases) et ouvre-le. Il n'y a rien à installer, mais Edge ou Chrome est nécessaire.
 2. Clique sur **Ajouter un compte** et connecte-toi sur `login.basic-fit.com`, dans la fenêtre privée qui s'ouvre.
-3. Copie l'adresse de retour affichée par le navigateur, colle-la dans l'application, puis clique sur **Charger mes données**.
+3. Quand le navigateur demande d'ouvrir BasicEasy.exe, clique sur **Ouvrir** : tes données se chargent toutes seules.
 4. Clique sur **Copier le lien** et envoie-le-toi.
 
 ### 2. Sur le téléphone
 
 1. Ouvre le lien dans Safari (iPhone) ou Chrome (Android).
 2. Touche **Installer** pour ajouter la page à l'écran d'accueil.
-3. Ouvre l'onglet **Accès** pour afficher ton QR.
+3. Ouvre l'icône : ton QR s'affiche directement, en grand.
 
 Si le carnet est vide après l'installation, colle ton lien dans **Compte → Importer**.
 
@@ -49,6 +49,7 @@ Si le carnet est vide après l'installation, colle ton lien dans **Compte → Im
 
 | Problème | Solution |
 |---|---|
+| Rien ne se passe après la connexion | Copie l'adresse de retour affichée par le navigateur, colle-la dans l'application et clique sur **Charger mes données** |
 | Le portique refuse le QR | Mets l'heure du téléphone en automatique, puis clique sur **Actualiser** sur le PC |
 | « QR d'entrée non confirmé » | Basic-Fit n'a pas validé l'appareil : clique sur **Actualiser** pour réessayer |
 | L'application officielle a repris la main | Un seul appareil QR est actif par compte : clique sur **Actualiser** sur le PC |
@@ -68,6 +69,7 @@ Ultimate : un ami à chaque séance. Premium : un ami par semaine, ou à chaque 
 ## Confidentialité
 
 - **Mot de passe** : saisi uniquement sur le site de Basic-Fit, jamais dans l'application.
+- **Retour de connexion** : pendant la connexion seulement, Windows associe l'adresse `com.basicfit.trainingapp:` à Basic Easy. L'association est retirée juste après.
 - **Sur le PC** : les jetons de connexion et les profils sont chiffrés avec ton compte Windows (DPAPI), dans `%LOCALAPPDATA%\BasicEasy`.
 - **Dans le lien** : prénom, formule, club, date d'abonnement, numéro de carte, identifiant d'appareil et visites, chiffrés en AES-GCM. Aucun jeton de connexion.
 - **La clé** se trouve après le `#` du lien : le navigateur ne l'envoie pas au serveur.
