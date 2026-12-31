@@ -11,7 +11,7 @@
 </div>
 
 > [!NOTE]
-> Projet indépendant, sans lien avec Basic-Fit. Version en test : le passage du QR au portique avec un vrai compte reste à confirmer.
+> Projet indépendant, sans lien avec Basic-Fit. Le passage du QR au portique avec un vrai compte reste à confirmer.
 
 ## Fonctionnalités
 
@@ -20,23 +20,25 @@
 | **QR d'entrée** | Calculé sur le téléphone, renouvelé toutes les 5 secondes, en plein écran, avec l'écran maintenu allumé |
 | **Aperçu** | Nombre de visites, graphique des 7 derniers jours et dernières entrées |
 | **Plusieurs comptes** | Un profil par compte sur le PC ; chaque compte garde sa propre liste d'amis |
-| **Lien privé** | Transfère ton carnet chiffré du PC au téléphone |
+| **Code à scanner** | Ton iPhone scanne l'écran du PC et ton compte s'ouvre ; ou copie le lien privé |
 | **Synchronisation** | Facultative, par un Gist GitHub chiffré : le lien reste le même après chaque mise à jour |
-| **Ajouter des amis** | Dans l'application Windows : ton invitation Basic-Fit prête à envoyer et ta liste d'amis, récupérées toutes seules |
+| **Amis** | Dans l'application Windows : ton invitation prête à envoyer et ta liste d'amis, mise à jour toute seule |
+| **Mode sombre** | Un interrupteur dans l'application Windows ; la page web suit le téléphone |
+| **Français et anglais** | L'application Windows suit la langue du PC, modifiable dans **Réglages** |
+| **Mises à jour** | Proposées à l'ouverture, installées en un clic, versions de test comprises |
 | **Hors ligne** | Une fois installée, la page fonctionne avec les dernières données importées |
 
 ## Démarrage
 
 ### 1. Sur le PC
 
-1. Télécharge `BasicEasy.exe` depuis les [Releases](../../releases) et ouvre-le. Il n'y a rien à installer, mais Edge ou Chrome est nécessaire.
-2. Clique sur **Ajouter un compte** et connecte-toi sur `login.basic-fit.com`, dans la fenêtre privée qui s'ouvre.
+1. Télécharge `BasicEasy.exe` depuis les [Releases](../../releases) et ouvre-le. Il n'y a rien à installer sur Windows 11 ; Windows 10 doit avoir Edge à jour.
+2. Clique sur **Connecter mon compte** et connecte-toi sur `login.basic-fit.com`, dans la fenêtre privée qui s'ouvre.
 3. Quand le navigateur demande d'ouvrir BasicEasy.exe, clique sur **Ouvrir** : tes données se chargent toutes seules.
-4. Clique sur **Copier le lien** et envoie-le-toi.
 
 ### 2. Sur le téléphone
 
-1. Ouvre le lien dans Safari (iPhone) ou Chrome (Android).
+1. Sur le PC, ouvre **Téléphone** et scanne le code avec l'appareil photo. Tu peux aussi copier le lien et te l'envoyer.
 2. Une fois ton QR affiché, touche **Installer** et ajoute la page à l'écran d'accueil : ton compte passe dans l'icône.
 3. Ouvre l'icône : ton QR s'affiche directement, en grand.
 
@@ -49,22 +51,22 @@ Si le carnet est vide après l'installation, colle ton lien dans **Compte → Im
 
 | Problème | Solution |
 |---|---|
-| Rien ne se passe après la connexion | Copie l'adresse de retour affichée par le navigateur, colle-la dans l'application et clique sur **Charger mes données** |
+| Rien ne se passe après la connexion | Copie l'adresse de retour affichée par le navigateur et colle-la dans l'application sous **Rien ne se passe après la connexion ?** |
 | Le portique refuse le QR | Mets l'heure du téléphone en automatique, puis clique sur **Actualiser** sur le PC |
-| « QR d'entrée non confirmé » | Basic-Fit n'a pas validé l'appareil : clique sur **Actualiser** pour réessayer |
+| « QR non confirmé » | Basic-Fit n'a pas validé l'appareil : clique sur **Actualiser** pour réessayer |
 | L'application officielle a repris la main | Un seul appareil QR est actif par compte : clique sur **Actualiser** sur le PC |
-| Le lien privé a fuité | Clique sur **Renouveler l'accès QR**, puis réimporte le nouveau lien |
+| Le lien privé a fuité | Dans **Réglages**, clique sur **Renouveler**, puis scanne le nouveau code |
 | Le Gist a été supprimé sur GitHub | Actualise, puis copie le nouveau lien ou réactive la synchronisation |
 
 Basic-Fit limite le nombre de changements d'appareil : n'utilise **Renouveler l'accès QR** qu'en cas de besoin.
 
 ## Inviter un ami
 
-Tout se passe dans l'application Windows, catégorie **Ajouter des amis** :
+Tout se passe dans l'application Windows, onglet **Amis** :
 
-1. **Copier l'invitation**, puis colle-la dans un message. Le lien est récupéré tout seul sur la page officielle, dans une fenêtre privée qui se referme.
+1. **Copier l'invitation**, puis colle-la dans un message.
 2. Ton ami s'inscrit chez Basic-Fit et reçoit son propre QR. Il le scanne dans les 15 minutes après ton entrée.
-3. **Actualiser la liste** affiche les amis inscrits, avec **Copier son QR** pour le leur renvoyer. **Gérer sur Basic-Fit** ouvre la page officielle, pour en supprimer un par exemple.
+3. Il apparaît tout seul dans ta liste, avec **Copier son QR** pour le lui renvoyer. La page officielle s'ouvre en bas de l'écran, pour supprimer un ami par exemple.
 
 Ultimate : un ami à chaque séance. Premium : un ami par semaine, ou à chaque séance si tu t'es inscrit avant le 17 décembre 2024. À partir de 16 ans, avec l'accord des parents au club jusqu'à 18 ans. Vérifie les conditions de ton contrat.
 
@@ -76,7 +78,9 @@ Ultimate : un ami à chaque séance. Premium : un ami par semaine, ou à chaque 
 - **Dans le lien** : prénom, formule, club, date d'abonnement, numéro de carte, identifiant d'appareil et visites, chiffrés en AES-GCM. Aucun jeton de connexion.
 - **La clé** se trouve après le `#` du lien : le navigateur ne l'envoie pas au serveur.
 - **Sur le téléphone** : les données restent dans le stockage du navigateur. **Effacer sur cet appareil** les supprime, sans révoquer les liens déjà envoyés.
-- **Couper le lien synchronisé** supprime le Gist. Une copie déjà téléchargée reste lisible et son QR utilisable ; **Renouveler l'accès QR** sert à le bloquer.
+- **Page Amis** : lue dans l'application, sans fenêtre visible ; ses cookies sont effacés juste après.
+- **Nouvelle version** : à l'ouverture puis toutes les 3 heures, l'application demande à GitHub le numéro de la dernière version. Rien n'est téléchargé sans ton accord, et l'empreinte du fichier est vérifiée avant l'installation.
+- **Couper la mise à jour automatique** supprime le Gist. Une copie déjà téléchargée reste lisible et son QR utilisable ; **Renouveler l'accès QR** sert à le bloquer.
 
 <details>
 <summary><b>Fonctionnement du QR</b></summary>
@@ -112,7 +116,8 @@ Après toute modification de la page web, lance `python version.py` avant de pub
 
 | Fichier | Rôle |
 |---|---|
-| `BasicEasy.py` | Interface Windows (tkinter) |
+| `BasicEasy.py` | Application Windows : fenêtre et actions |
+| `desktop/` | Affichage de l'application Windows, traduction anglaise et police |
 | `core.py` | Profils chiffrés, connexion, visites, liens, Gist et activation du QR |
 | `index.html`, `app.css`, `app.js` | Page web, servie par GitHub Pages |
 | `sw.js`, `version.py` | Cache hors ligne et son numéro de version |
@@ -121,4 +126,4 @@ Après toute modification de la page web, lance `python version.py` avant de pub
 
 ## Licences
 
-Le client API [`basicfit`](LICENSE-basicfit.txt) et le générateur [`qrcode-generator`](LICENSE-QR.txt) de Kazuhiko Arase gardent leurs licences respectives. Aucune licence n'est encore définie pour le reste du code.
+La police [Archivo](LICENSE-Archivo.txt) est sous licence SIL Open Font. Le client API [`basicfit`](LICENSE-basicfit.txt) et le générateur [`qrcode-generator`](LICENSE-QR.txt) de Kazuhiko Arase gardent leurs licences respectives. Aucune licence n'est encore définie pour le reste du code.

@@ -100,7 +100,8 @@ test('les amis ne figurent plus sur le site',async()=>{
 test('iPhone : l’icône de l’écran d’accueil garde le compte',async()=>{
   const safari=page({iphone:true});await open(safari,{...profile('V1',[['2026-12-01','10:00','Lyon']]),name:'Léa'});
   assert.equal(safari.document.head.children.length,0);       // pas de manifeste sur iPhone
-  await wait();const address=safari.location.hash;assert.match(address,/^#k\.[\w-]{43}$/);
+  for(let i=0;i<100&&!safari.location.hash.startsWith('#k.');i++)await wait(); // chiffrement plus lent sur un PC chargé
+  const address=safari.location.hash;assert.match(address,/^#k\.[\w-]{43}$/);
   assert.ok(!Buffer.from([...safari.jar][0][1].value,'base64url').toString().includes('V1')); // illisible sans la clé
   assert.equal(page({iphone:true,hash:address}).state().profile,null);                        // lien partagé à un ami : vide
   const direct=page({iphone:true,standalone:true,hash:address,jar:new Map(safari.jar)});await wait(30);   // Partager, sans « Installer »

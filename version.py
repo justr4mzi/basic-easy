@@ -4,14 +4,15 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-FILES = ['index.html', 'app.css', 'app.js', 'qr.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']
+FILES = ['index.html', 'app.css', 'app.js', 'qr.js', 'manifest.webmanifest', 'mark.svg', 'icon-192.png', 'icon-512.png',
+         'desktop/archivo.woff2']
 
 
 def expected():
     digest = hashlib.sha256()
     for name in FILES:
         data = (ROOT / name).read_bytes()
-        if not name.endswith('.png'):
+        if not name.endswith(('.png', '.woff2')):
             data = data.replace(b'\r\n', b'\n')
         digest.update(name.encode() + b'\0' + data + b'\0')
     return 'basiceasy-' + digest.hexdigest()[:12]

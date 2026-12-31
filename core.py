@@ -3,6 +3,7 @@ import asyncio
 import base64
 import ctypes
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -22,6 +23,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 import aiohttp
+import pywintypes
+import win32clipboard
 import win32crypt
 from basicfit import (API_BASE, AuthManager, BasicFitClient, REDIRECT_URI,
                       TokenSet, parse_redirect, start_login)
@@ -32,7 +35,9 @@ SITE = 'https://justr4mzi.github.io/basic-easy/'
 ROOT = Path(os.environ['LOCALAPPDATA']) / 'BasicEasy'
 OLD_ROOT = Path(os.environ['LOCALAPPDATA']) / 'FitCarnet'
 FILE = ROOT / 'profils.dat'
-VERSION = '0.6.1'
+CHOICES = ROOT / 'preferences.json'
+VERSION = '1.0.0'
+RELEASES = 'https://github.com/justr4mzi/basic-easy/releases'
 
 DEVICE_RE = re.compile(r'J[0-9a-f]{36}')
 FRIENDS_SITE = 'https://member.basic-fit.com'
@@ -62,6 +67,81 @@ def save(profiles):
     tmp = FILE.with_suffix('.tmp')
     tmp.write_bytes(encrypted)
     tmp.replace(FILE)
+
+
+def load_choices():
+    try:
+        data = json.loads(CHOICES.read_text(encoding='utf-8'))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_choices(choices):
+    ROOT.mkdir(exist_ok=True, parents=True)
+    CHOICES.write_text(json.dumps(choices), encoding='utf-8')
+
+
+def windows_is_dark():
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            'Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize') as key:
+            return winreg.QueryValueEx(key, 'AppsUseLightTheme')[0] == 0
+    except OSError:
+        return False
+
+
+def windows_language():
+    return 'fr' if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3ff == 0x0c else 'en'
+
+
+async def newer_version():
+    """Dernière version publiée, de test ou non, si elle est plus récente ; rien n'est téléchargé ici."""
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
+        async with session.get('https://api.github.com/repos/justr4mzi/basic-easy/releases?per_page=10') as resp:
+            rows = await resp.json() if resp.status == 200 else []
+    best, info = tuple(map(int, VERSION.split('.'))), None
+    for row in rows:
+        found = re.fullmatch(r'v(\d+)\.(\d+)\.(\d+)', str(row.get('tag_name')))
+        number = tuple(map(int, found.groups())) if found else ()
+        if row.get('draft') or number <= best:
+            continue
+        file = next((x for x in row.get('assets') or [] if x.get('name') == 'BasicEasy.exe'), {})
+        best, info = number, {'version': '.'.join(map(str, number)), 'pre': bool(row.get('prerelease')),
+                              'url': str(file.get('browser_download_url') or ''), 'digest': str(file.get('digest') or '')}
+    return info
+
+
+async def download_update(info, target):
+    """Télécharge le nouvel exécutable et vérifie son empreinte publiée par GitHub."""
+    if not info['url'].startswith(RELEASES + '/download/') or not re.fullmatch('sha256:[0-9a-f]{64}', info['digest']):
+        raise RuntimeError('Cette version doit être téléchargée depuis GitHub.')
+    digest = hashlib.sha256()
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=600, sock_read=30)) as session:
+            async with session.get(info['url']) as resp:
+                resp.raise_for_status()
+                with open(target, 'wb') as file:
+                    async for part in resp.content.iter_chunked(1 << 16):
+                        digest.update(part)
+                        file.write(part)
+        if 'sha256:' + digest.hexdigest() != info['digest']:
+            raise RuntimeError('Le fichier reçu est abîmé. Réessaie.')
+    except BaseException:
+        Path(target).unlink(missing_ok=True)
+        raise
+
+
+def swap(exe, new):
+    """Met la nouvelle version à la place de l'ancienne ; Windows permet de renommer un programme ouvert."""
+    old = exe.with_name(exe.name + '.old')
+    old.unlink(missing_ok=True)
+    exe.replace(old)
+    try:
+        Path(new).replace(exe)
+    except OSError:
+        old.replace(exe)
+        raise
 
 
 def device_ids(profile, persist):
@@ -173,6 +253,36 @@ def find_browser():
     raise FileNotFoundError('Navigateur')
 
 
+def has_webview():
+    """Moteur d'affichage fourni avec Windows 11 et Edge."""
+    tail = 'Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+    for root, path in ((winreg.HKEY_LOCAL_MACHINE, 'SOFTWARE\\WOW6432Node\\' + tail),
+                       (winreg.HKEY_LOCAL_MACHINE, 'SOFTWARE\\' + tail), (winreg.HKEY_CURRENT_USER, 'Software\\' + tail)):
+        try:
+            with winreg.OpenKey(root, path) as key:
+                if winreg.QueryValueEx(key, 'pv')[0] not in ('', '0.0.0.0'):
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def copy_text(text):
+    for attempt in range(10):  # le presse-papiers peut être tenu un instant par un autre programme
+        try:
+            win32clipboard.OpenClipboard()
+            break
+        except pywintypes.error:
+            if attempt == 9:
+                raise RuntimeError('Le presse-papiers est occupé. Réessaie.') from None
+            time.sleep(.05)
+    try:
+        win32clipboard.EmptyClipboard()
+        win32clipboard.SetClipboardText(text, win32clipboard.CF_UNICODETEXT)
+    finally:
+        win32clipboard.CloseClipboard()
+
+
 def start_browser(folder, *args, small=False):
     exe, flag = find_browser()
     # Lancé depuis Téléchargements, Windows ajoute une « couche de compatibilité » dont Edge se défait
@@ -273,7 +383,7 @@ async def ensure_qr(client, session, profile, force=False):
             profile['qr'] = 'pending'
 
 
-async def sync(profile, persist, grant=None, force=False):
+async def sync(profile, persist, grant=None, force=False, taken=()):
     headers = device_ids(profile, persist)
     async with aiohttp.ClientSession(headers=headers) as session:
         if grant:
@@ -295,7 +405,9 @@ async def sync(profile, persist, grant=None, force=False):
         if not member.membership_number:
             raise RuntimeError('Données de membre indisponibles.')
         if profile.get('member') and profile['member'] != member.membership_number:
-            raise RuntimeError('Compte différent. Utilise « Ajouter » pour créer un autre profil.')
+            raise RuntimeError('Ce n’est pas le même compte Basic-Fit. Utilise « Ajouter un compte ».')
+        if member.membership_number in taken:  # avant toute activation d'appareil : elles sont limitées
+            raise RuntimeError('Ce compte est déjà dans l’application.')
         profile.update(member=member.membership_number, tokens=client.tokens.to_dict())
         verified = True
         persist()
@@ -349,6 +461,14 @@ def read_friends(page):
             if isinstance(row, dict) and row.get('id') and isinstance(row.get('name'), str)]
 
 
+def invite_url(answer):
+    try:
+        url = str(json.loads(answer or '{}').get('url') or '')
+    except (ValueError, AttributeError):
+        return ''
+    return url if INVITE_RE.fullmatch(url) else ''
+
+
 class Page:
     """Lit la page Amis dans la fenêtre privée que Basic Easy vient d'ouvrir."""
 
@@ -396,11 +516,7 @@ class Page:
         return answer.get('result', {}).get('value')
 
     async def link(self, path):
-        try:
-            url = json.loads(await self.fetch(path) or '{}').get('url') or ''
-        except (ValueError, AttributeError):
-            return ''
-        return url if INVITE_RE.fullmatch(str(url)) else ''
+        return invite_url(await self.fetch(path))
 
 
 async def debug_page(session, process, folder):
@@ -503,20 +619,32 @@ def b64(data):
     return base64.urlsafe_b64encode(data).decode().rstrip('=')
 
 
-def bundle(profile):
+def bundle(profile, visits=None):
     key = bytes.fromhex(profile['key'])
     nonce = secrets.token_bytes(12)
     # Les amis restent sur ce PC, même si le profil vient d'une version qui les mettait dans le lien.
     data = {name: value for name, value in profile['data'].items() if name not in ('invite', 'friends')}
+    if visits is not None:
+        data['visits'] = data['visits'][:visits]
     packed = gzip.compress(json.dumps(data, separators=(',', ':'), ensure_ascii=False).encode())
     return b64(nonce + AESGCM(key).encrypt(nonce, packed, None))
 
 
-def link(profile):
+def link(profile, visits=None):
     key = b64(bytes.fromhex(profile['key']))
     if profile.get('gist'):
         return SITE + '#g.' + key + '.' + profile['gist']
-    return SITE + '#s.' + key + '.' + bundle(profile)
+    return SITE + '#s.' + key + '.' + bundle(profile, visits)
+
+
+def scan_link(profile):
+    """Le même lien, avec assez peu de visites anciennes pour tenir dans un QR facile à scanner."""
+    count = len(profile['data']['visits'])
+    url = link(profile)
+    while len(url) > 1000 and count:
+        count = count * 2 // 3
+        url = link(profile, count)
+    return url
 
 
 def find_gh():

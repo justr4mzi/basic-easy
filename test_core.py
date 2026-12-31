@@ -1,12 +1,14 @@
+import ast
 import asyncio
 import base64
-import gc
 import gzip
+import hashlib
 import json
+import re
 import secrets
 import tempfile
 import threading
-import tkinter as tk
+import time
 import unittest
 import uuid
 from pathlib import Path
@@ -336,111 +338,271 @@ class Friends(unittest.TestCase):
         saved.assert_called_once()
 
 
+def account(label='Test', **more):
+    data = dict(name=label, plan='Ultimate', club='Lyon', visits=[], updated='2026-12-31T10:00:00+01:00', card='V012345', device='J0')
+    return dict(label=label, key='00' * 32, qr='active', data=data, tokens={'refresh_token': 'secret'}, member=label, **more)
+
+
+def settle():
+    """Attend toutes les actions de fond, y compris celles qu'elles lancent."""
+    end = time.monotonic() + 8
+    while time.monotonic() < end:
+        running = [x for x in threading.enumerate() if x is not threading.current_thread() and x.daemon]
+        if not running:
+            return
+        running[0].join(.2)
+
+
 class Window(unittest.TestCase):
-    """L'interface réelle, avec des données fictives et sans rien enregistrer."""
+    """Les actions de l'application, avec des données fictives et sans rien enregistrer."""
     def setUp(self):
-        self.root = tk.Tk()
-        self.addCleanup(self.close_window)
-        for target, name in ((core, 'save'), (core, 'private_browser'), (core, 'listen'), (core, 'unlisten'), (core, 'take_return')):
-            p = patch.object(target, name)
+        for name in ('save', 'save_choices', 'private_browser', 'listen', 'unlisten', 'take_return', 'copy_text'):
+            p = patch.object(core, name)
             setattr(self, name, p.start())
             self.addCleanup(p.stop)
+        self.take_return.return_value = None
+        self.states = []
 
-    def close_window(self):
-        # Tk doit être libéré par le fil principal, jamais par un fil de travail encore actif.
-        for thread in threading.enumerate():
-            if thread is not threading.current_thread() and thread.daemon:
-                thread.join(5)
-        self.root.destroy()
-        self.root = None
-        gc.collect()
+    def app(self, *profiles, read=None, lang=True):
+        return BasicEasy.App(list(profiles), self.states.append, read or Mock(return_value=True), {'dark': False, 'lang': 'fr'} if lang else {'dark': False})
 
-    def texts(self, widget):
-        found = [widget.cget('text')] if isinstance(widget, (tk.Label, tk.Button)) else []
-        return found + [t for child in widget.winfo_children() for t in self.texts(child)]
+    def toast(self):
+        return self.states[-1]['toast']['text']
+
+    def test_state_has_no_secret(self):
+        app = self.app(account(invite='https://member.basic-fit.com/friends/x', friends=[dict(id='1', name='Léa Test', link='https://member.basic-fit.com/friends/v/1')]))
+        text = json.dumps(app.state())
+        for secret in ('secret', 'V012345', 'friends/x', 'friends/v/1'):
+            self.assertNotIn(secret, text)
+        self.assertEqual(app.state()['account']['friends']['list'], [{'id': '1', 'name': 'Léa Test', 'initials': 'LT', 'qr': True}])
 
     def test_qr_status(self):
-        data = dict(name='A', plan='', club='', visits=[], updated='2026-12-31T10:00:00', card='V0', device='J0')
-        app = BasicEasy.App(self.root, [dict(label='Test', key='00' * 32, qr='pending', data=data)])
-        self.assertNotIn('Prêt', self.texts(app.page))
-        self.assertIn('Non confirmé par Basic-Fit', self.texts(app.page))
-        app.current['qr'] = 'active'
-        app.show()
-        self.assertIn('Prêt', self.texts(app.page))
-        self.root.update()
-        self.assertGreaterEqual(app.page.winfo_height(), app.page.winfo_reqheight())
+        app = self.app(account())
+        self.assertEqual(app.state()['account']['ready'], 'ok')
+        app.current['qr'] = 'pending'
+        self.assertEqual(app.state()['account']['ready'], 'pending')
+        app.current['data']['card'] = ''
+        self.assertEqual((app.state()['account']['ready'], app.state()['account']['scan']), ('none', ''))
+
+    def test_scan_link(self):
+        p = account()
+        p['data']['visits'] = [[f'20{y}-{m:02}-{d:02}', f'1{d % 10}:{m + 20}', f'Club {d * m * y}'] for y in (24, 25, 26) for m in range(1, 13) for d in range(1, 28)]
+        url = core.scan_link(p)
+        self.assertLessEqual(len(url), 1000)
+        raw = url.split('.')[-1]
+        raw = base64.urlsafe_b64decode(raw + '=' * (-len(raw) % 4))
+        read = json.loads(gzip.decompress(AESGCM(bytes.fromhex(p['key'])).decrypt(raw[:12], raw[12:], None)))
+        self.assertEqual((read['card'], read['device']), ('V012345', 'J0'))
+        self.assertGreater(len(p['data']['visits']), len(read['visits']))
+        app = self.app(p)
+        self.assertEqual(app.state()['account']['scan'], app.state()['account']['scan'])  # le code ne clignote pas
+
+    def test_unknown_action_is_ignored(self):
+        app = self.app(account())
+        for name in ('save', 'job', 'close', '__init__', 'do_remove'):
+            app.run(name)
+        self.assertEqual((len(app.profiles), self.states), (1, []))
 
     def test_automatic_login(self):
-        self.take_return.return_value = None
-        app = BasicEasy.App(self.root, [])
-        challenge = core.start_login()
-        with patch.object(BasicEasy.simpledialog, 'askstring', return_value='Test'), \
-                patch.object(core, 'start_login', return_value=challenge):
-            app.add()
-        browser = app.browser = Mock(**{'poll.return_value': None})
-        with patch.object(app, 'run') as run:
-            app.receive(core.REDIRECT_URI + '?code=abc&state=autre')
-            run.assert_not_called()
-            self.assertIsNotNone(app.receive)
+        app, challenge = self.app(), core.start_login()
+        with patch.object(core, 'start_login', return_value=challenge):
+            app.run('add')
+        browser = app.login['browser'] = Mock(**{'poll.return_value': None})
+        app.receive(core.REDIRECT_URI + '?code=abc&state=autre', app.login)
+        self.assertIsNotNone(app.login)
+
+        async def sync(p, persist, grant=None, force=False, taken=()):
+            self.assertEqual(grant, ('abc', challenge.verifier))
+            persist()
+            self.assertEqual(app.profiles, [])  # pas encore reconnu par Basic-Fit
+            p.update(member='1', **{k: account('CAMILLE')[k] for k in ('data', 'tokens', 'qr')})
+            persist()
+
+        with patch.object(core, 'sync', sync):
             self.take_return.return_value = core.REDIRECT_URI + '?code=abc&state=' + challenge.state
-            app.tick()
-            run.assert_called_once_with('sync', ('abc', challenge.verifier))
+            settle()
         browser.terminate.assert_called_once()
         self.unlisten.assert_called()
-        self.assertIsNone(app.receive)
-        self.assertEqual([p['label'] for p in app.profiles], ['Test'])
+        self.assertIsNone(app.login)
+        self.assertEqual([p['label'] for p in app.profiles], ['Camille'])
+        self.assertIs(app.current, app.profiles[0])
 
-    def test_friends_page_follows_the_list(self):
-        data = dict(name='A', plan='', club='', visits=[], updated='2026-12-31T10:00:00', card='V0', device='J0')
-        p = dict(label='Test', key='00' * 32, qr='active', data=data)
-        app = BasicEasy.App(self.root, [p])
+    def test_cancelled_or_failed_login_saves_nothing(self):
+        app = self.app()
+        app.run('add')
+        app.run('paste', 'n’importe quoi')
+        self.assertIn('pas complète', self.toast())
+        app.run('cancel')
+        self.assertEqual((app.profiles, app.login), ([], None))
+        challenge = core.start_login()
+        with patch.object(core, 'start_login', return_value=challenge), patch.object(core, 'sync', AsyncMock(side_effect=OSError)):
+            app.run('add')
+            app.run('paste', core.REDIRECT_URI + '?code=abc&state=' + challenge.state)
+            settle()
+        self.assertEqual((app.profiles, app.busy), ([], ''))
+        self.save.assert_not_called()
+
+    def test_same_account_is_refused_before_activation(self):
+        client = Mock(get_member=AsyncMock(return_value=SimpleNamespace(membership_number='7')))
+        client.tokens.to_dict.return_value = {}
+        p = {'tokens': {}}
+        with patch.object(core.TokenSet, 'from_dict'), patch.object(core.BasicFitClient, 'create', return_value=client), \
+                patch.object(core, 'ensure_qr', AsyncMock()) as activate:
+            with self.assertRaisesRegex(RuntimeError, 'déjà dans'):
+                asyncio.run(core.sync(p, Mock(), taken={'7'}))
+        activate.assert_not_called()
+        self.assertNotIn('member', p)
+
+    def test_friends_refresh_alone(self):
+        def read(p, persist):
+            p.update(invite='https://member.basic-fit.com/friends/x', friends=[dict(id='1', name='Léa Test', link='')] + p.get('friends', []))
+            return True
+        reader = Mock(side_effect=read)
+        app = self.app(account(gist='a' * 32, friends=[dict(id='0', name='Max', link='')]), read=reader)
+        with patch.object(core, 'publish') as publish:
+            app.run('ready')
+            settle()
+            app.run('friends', 'auto')  # vient d'être lue
+            settle()
+        reader.assert_called_once()
+        publish.assert_not_called()
+        self.assertIn('Léa Test a rejoint', self.toast())
+        self.assertEqual(self.states[-1]['account']['friends']['state'], 'ok')
+        app.run('copy_invite')
+        self.assertIn('https://member.basic-fit.com/friends/x', self.copy_text.call_args.args[0])
+
+    def test_friends_failure_keeps_the_list(self):
+        app = self.app(account(friends=[dict(id='1', name='Léa', link='')]), read=Mock(side_effect=OSError))
+        with patch.object(core, 'sync', AsyncMock()):
+            app.run('sync')
+            settle()
+        self.assertEqual((app.busy, len(app.current['friends'])), ('', 1))
+        self.assertEqual(self.toast(), 'Tout est à jour.')
+        self.assertEqual(self.states[-1]['account']['friends']['state'], 'error')
+
+    def test_manage_follows_the_list(self):
+        app = self.app(account())
 
         async def fake(profile, persist, opened, stay, changed):
-            profile.update(invite='https://member.basic-fit.com/friends/x', friends=[dict(id='1', name='Léa Test', link='')])
+            profile['friends'] = [dict(id='1', name='Léa Test', link='')]
             changed()
             return True
 
         with patch.object(core, 'friends', fake):
-            app.friends()
-            app.events.get(timeout=5)()
-            self.assertIn('Léa Test', self.texts(app.page))
-            app.view = 'friends'
-            app.events.get(timeout=5)()
-        self.assertIsNone(app.watching)
-        self.assertTrue(any('Liste d’amis à jour' in t for t in self.texts(app.page)))
-        self.assertIn('Copier l’invitation', self.texts(app.page))
+            app.run('manage')
+            settle()
+        self.assertIsNone(app.managing)
+        self.assertTrue(any(s['managing'] and s['account']['friends']['list'] for s in self.states))
 
-    def test_sync_survives_friends_failure(self):
-        data = dict(name='A', plan='', club='', visits=[], updated='2026-12-31T10:00:00', card='V0', device='J0')
-        p = dict(label='Test', key='00' * 32, qr='active', data=data, friends=[dict(id='1', name='Léa', link='')])
-        app = BasicEasy.App(self.root, [p])
-        with patch.object(core, 'sync', AsyncMock()), patch.object(core, 'friends', AsyncMock(side_effect=OSError)):
-            app.run('sync')
-            app.events.get(timeout=5)()
-        self.assertFalse(app.busy)
-        self.assertEqual(len(p['friends']), 1)
-        self.assertTrue(any('sauf tes amis' in t for t in self.texts(app.page)))
+    def test_one_action_at_a_time(self):
+        app = self.app(account(), account('Autre'))
+        app.busy = 'Mise à jour'
+        for action in ('sync', 'renew', 'remove', 'add', 'manage'):
+            app.run(action)
+            self.assertIn('Attends la fin', self.toast())
+        self.assertFalse(app.close())
+        self.assertEqual(len(app.profiles), 2)
 
-    def test_friends_category(self):
-        data = dict(name='A', plan='', club='', visits=[], updated='2026-12-31T10:00:00', card='V0', device='J0')
-        p = dict(label='Test', key='00' * 32, qr='active', data=data, gist='a' * 32)
-        app = BasicEasy.App(self.root, [p])
+    def test_accounts(self):
+        app = self.app(account(), account('Autre', gist='a' * 32))
+        app.run('select', app.state()['accounts'][1]['id'])
+        settle()
+        self.assertEqual(app.current['label'], 'Autre')
+        app.run('rename', '  test ')
+        self.assertIn('porte déjà ce nom', self.toast())
+        app.run('rename', ' Salle   du soir ')
+        self.assertEqual(app.current['label'], 'Salle du soir')
+        app.run('remove')
+        self.assertIn('Coupe d’abord', self.toast())
+        app.current.pop('gist')
+        app.run('remove')
+        self.assertEqual([p['label'] for p in app.profiles], ['Test'])
+        self.assertEqual(app.free_name('TEST'), 'Test 2')
 
-        async def fake(profile, persist):
-            profile.update(invite='https://member.basic-fit.com/friends/x', friends=[
-                dict(id='1', name='Léa Test', link='https://member.basic-fit.com/friends/v/1'), dict(id='2', name='Max', link='')])
-            return True
+    def test_theme_is_remembered(self):
+        app = self.app()
+        app.run('theme', True)
+        self.save_choices.assert_called_once_with({'dark': True, 'lang': 'fr'})
+        self.assertTrue(self.states[-1]['dark'])
 
-        with patch.object(core, 'friends', fake), patch.object(core, 'publish') as publish:
-            app.open_friends()  # premier passage : le lien est récupéré tout seul
-            app.events.get(timeout=5)()
-        publish.assert_not_called()
-        texts = self.texts(app.page)
-        self.assertEqual([texts.count(t) for t in ('Copier l’invitation', 'Copier son QR', 'Léa Test', 'Max')], [1, 1, 1, 1])
-        self.root.update()
-        self.assertGreaterEqual(app.page.winfo_height(), app.page.winfo_reqheight())
-        app.select(p)
-        self.assertNotIn('Copier l’invitation', self.texts(app.page))
+    def test_page_is_self_contained(self):
+        page = BasicEasy.page()
+        for mark in ('/*STYLE*/', '/*QR*/', '/*APP*/', '/*ENGLISH*/', 'base64,FONT', 'base64,ICON', '<script src', '<link'):
+            self.assertNotIn(mark, page)
+        self.assertLess(len(page.encode('utf-16-le')), 2_000_000)  # limite de la fenêtre Windows
+
+    def web(self, **answer):
+        """Remplace le réseau par une seule réponse."""
+        class Session:
+            def __init__(self, **k): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *a): pass
+            def get(self, url):
+                context = AsyncMock()
+                context.__aenter__.return_value = Mock(status=200, **answer)
+                return context
+        return patch.object(core.aiohttp, 'ClientSession', Session)
+
+    def test_newer_version(self):
+        def answer(*rows):
+            data = [{'tag_name': tag, 'prerelease': pre, 'draft': draft, 'assets': [{'name': 'BasicEasy.exe', 'browser_download_url': tag, 'digest': 'sha256:0'}]}
+                    for tag, pre, draft in rows]
+            with self.web(json=AsyncMock(return_value=data)), patch.object(core, 'VERSION', '0.9.0'):
+                return asyncio.run(core.newer_version())
+        found = answer(('v0.9.0', False, False), ('v0.10.0', True, False), ('v0.9.5', False, False), ('v2.0.0', False, True), ('essai', False, False))
+        self.assertEqual((found['version'], found['pre'], found['url']), ('0.10.0', True, 'v0.10.0'))
+        self.assertFalse(answer(('v1.0.0', False, False))['pre'])
+        self.assertIsNone(answer(('v0.9.0', False, False), ('v0.8.9', True, False)))
+
+    def test_update_is_verified_then_swapped(self):
+        async def parts(size):
+            yield b'nouvelle '
+            yield b'version'
+        content, good = SimpleNamespace(iter_chunked=parts), 'sha256:' + hashlib.sha256(b'nouvelle version').hexdigest()
+        with tempfile.TemporaryDirectory() as folder, self.web(content=content):
+            exe, new = Path(folder) / 'BasicEasy (1).exe', Path(folder) / 'nouveau'
+            exe.write_bytes(b'ancienne')
+            url = core.RELEASES + '/download/v9.0.0/BasicEasy.exe'
+            for bad in ({'url': url, 'digest': 'sha256:' + '0' * 64}, {'url': 'https://exemple.fr/BasicEasy.exe', 'digest': good}, {'url': url, 'digest': ''}):
+                with self.assertRaises(RuntimeError):
+                    asyncio.run(core.download_update(bad, new))
+                self.assertFalse(new.exists())
+            asyncio.run(core.download_update({'url': url, 'digest': good}, new))
+            core.swap(exe, new)
+            self.assertEqual(exe.read_bytes(), b'nouvelle version')
+            with self.assertRaises(OSError):  # fichier absent : l'ancienne version reste en place
+                core.swap(exe, new)
+            self.assertEqual(exe.read_bytes(), b'nouvelle version')
+
+    def test_language(self):
+        app = self.app(account(), lang=False)
+        with patch.object(core, 'windows_language', return_value='en'):
+            app.run('rename', '')
+            app.run('copy_invite')
+            self.assertEqual((app.state()['lang'], self.toast()), ('en', 'Your invitation link is on its way, try again in a few seconds.'))
+            app.run('lang', 'fr')  # le choix fait à la main l'emporte
+            self.assertEqual(app.state()['lang'], 'fr')
+
+    def test_everything_is_translated(self):
+        """Tout texte montré doit avoir sa traduction dans english.json."""
+        script = (version.ROOT / 'desktop/window.js').read_text(encoding='utf-8')
+        script = re.sub(r'^\s*//.*$|\s// .*$', '', script, flags=re.M)
+        texts = {x for x in re.findall(r"'([^'\\\n]*)'", script) if re.search('[à-ÿÀ-Ý’«]|^[A-Z][a-z]+( |$)', x)} - {'Enter', 'Escape', 'Français', 'English', 'Version '}
+        self.assertGreater(len(texts), 100)
+        for name in ('BasicEasy.py', 'core.py'):
+            tree = ast.parse((version.ROOT / name).read_text(encoding='utf-8'))
+            for node in ast.walk(tree):
+                called = isinstance(node, ast.Call) and (getattr(node.func, 'id', '') or getattr(node.func, 'attr', ''))
+                shown = node.args[:1] if called in ('Stop', 'RuntimeError', 'GistGone', 't', 'say', 'job', 'alert') else []
+                if isinstance(node, ast.FunctionDef) and node.name in ('explain', 'action'):
+                    shown = [x.value for x in ast.walk(node) if isinstance(x, ast.Return) and x.value]
+                for part in shown:
+                    parts = [part.body, part.orelse] if isinstance(part, ast.IfExp) else [part]
+                    parts = [y for x in parts for y in ([x.body, x.orelse] if isinstance(x, ast.IfExp) else [x])]
+                    texts |= {x.value for x in parts if isinstance(x, ast.Constant) and isinstance(x.value, str)}
+        self.assertEqual({x for x in texts if x and x not in BasicEasy.ENGLISH}, set())
+        for french, english in BasicEasy.ENGLISH.items():
+            self.assertEqual(sorted(re.findall(r'{\d}', french)), sorted(re.findall(r'{\d}', english)), french)
 
     def test_friends_stay_out_of_the_link(self):
         p = dict(key='11' * 32, data=dict(card='V0', invite='secret', friends=[dict(name='Léa')]))
@@ -466,15 +628,6 @@ class Window(unittest.TestCase):
             held = open(Path(folder) / 'verrou', 'w')
             threading.Timer(.6, held.close).start()  # le navigateur garde un fichier ouvert un instant
         self.assertFalse(Path(folder).exists())
-
-    def test_cancelled_account_is_not_saved(self):
-        app = BasicEasy.App(self.root, [])
-        with patch.object(BasicEasy.simpledialog, 'askstring', return_value='Test'):
-            app.add()
-        app.cancel()
-        self.assertEqual(app.profiles, [])
-        self.assertIsNone(app.current)
-        self.save.assert_not_called()
 
 
 if __name__ == '__main__':
