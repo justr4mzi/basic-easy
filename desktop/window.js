@@ -163,7 +163,7 @@ const views={
       h('div',{class:'top'},h('h1',{},'Réglages')),
       h('section',{class:'group'},h('h2',{},'Compte'),h('div',{class:'card'},
         line('Nom affiché','Seulement sur ce PC.',name),
-        line('Ajouté le',lifetime(a.added)+' · '+t('4 semaines par compte.'),h('input',{type:'date',value:a.added,max:day(new Date()),'aria-label':'Ajouté le',onchange:e=>e.target.value&&call('added',e.target.value)}),btn('Repartir pour 4 semaines',()=>call('added'),'small')),
+        line('Ajouté le',lifetime(a.added)+' · '+t('4 semaines par compte.'),h('input',{type:'date',value:a.added,max:day(new Date()),'aria-label':'Ajouté le',onchange:e=>e.target.value>'2020'&&call('added',e.target.value)}),btn('Repartir pour 4 semaines',()=>call('added'),'small')),
         line('Connexion Basic-Fit',a.friends.state==='expired'?'Ta session a expiré.':a.connected?'Connecté':'Non connecté',btn('Se reconnecter',()=>call('reconnect'),'small')),
         line('Mon Basic-Fit','Abonnement, paiements et factures.',btn('Ouvrir le site',()=>call('open','member'),'small','out')))),
       h('section',{class:'group'},h('h2',{},'Application'),h('div',{class:'card'},

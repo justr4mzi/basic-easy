@@ -142,7 +142,7 @@ h2{font-size:15px;font-weight:660;line-height:1.35}
 .line>div{flex:1;min-width:0}
 .line b{font-weight:620}
 .line p{color:var(--mute);font-size:13px}
-input[type=text],input[type=password]{height:38px;border:1px solid var(--line);border-radius:11px;background:var(--panel);padding:0 12px;user-select:text;cursor:text;width:100%}
+input[type=text],input[type=password],input[type=date]{height:38px;border:1px solid var(--line);border-radius:11px;background:var(--panel);padding:0 12px;user-select:text;cursor:text;width:100%}
 input:focus{outline:2px solid var(--orange);outline-offset:-1px}
 .line input{width:210px}
 select{font:inherit;font-weight:600;color:inherit;height:36px;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:0 10px}
