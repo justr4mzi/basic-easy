@@ -18,11 +18,11 @@
 | | |
 |---|---|
 | **QR d'entrée** | Calculé sur le téléphone, renouvelé toutes les 5 secondes, en plein écran, avec l'écran maintenu allumé |
-| **Visites** | Historique, recherche par club, filtre par mois, graphique des 7 derniers jours, ajouts manuels |
-| **Plusieurs comptes** | Un profil par compte sur le PC ; les ajouts manuels restent séparés sur le téléphone |
+| **Aperçu** | Nombre de visites, graphique des 7 derniers jours et dernières entrées |
+| **Plusieurs comptes** | Un profil par compte sur le PC ; les listes d'amis restent séparées sur le téléphone |
 | **Lien privé** | Transfère ton carnet chiffré du PC au téléphone |
 | **Synchronisation** | Facultative, par un Gist GitHub chiffré : le lien reste le même après chaque mise à jour |
-| **Inviter un ami** | Transforme le lien d'inscription officiel de Basic-Fit en QR à partager |
+| **Mes amis** | Ajoute un ami par son prénom et envoie-lui l'invitation officielle, par message ou par QR |
 | **Hors ligne** | Une fois installée, la page fonctionne avec les dernières données importées |
 
 ## Démarrage
@@ -60,9 +60,12 @@ Basic-Fit limite le nombre de changements d'appareil : n'utilise **Renouveler l'
 
 ## Inviter un ami
 
-1. Dans [Mon Basic-Fit](https://my.basic-fit.com/), ouvre **S'entraîner ensemble → Ajouter un ami à votre liste**.
-2. Colle le lien d'inscription obtenu dans l'onglet **Inviter** pour créer un QR, ou envoie-le tel quel.
-3. Ton ami s'inscrit et reçoit son propre QR de Basic-Fit. Il le scanne dans les 15 minutes après ton passage.
+1. Sur le PC, clique sur **Mes amis** : Mon Basic-Fit s'ouvre avec ta session. Choisis **Ajouter un ami à votre liste** et copie le lien d'inscription ; Basic Easy l'enregistre.
+2. Copie de nouveau ton lien privé et ouvre-le sur ton téléphone. Avec la synchronisation GitHub, il suffit d'actualiser la page.
+3. Dans l'onglet **Inviter**, écris le prénom de ton ami et touche **Ajouter et inviter**.
+4. Ton ami s'inscrit sur le site de Basic-Fit et reçoit son propre QR. Il le scanne dans les 15 minutes après ton passage ; **On y va** prépare le message pour le prévenir.
+
+Sans PC, tu peux aussi coller le lien d'inscription directement dans l'onglet **Inviter**. La liste du téléphone est un pense-bête : la liste officielle reste celle de Mon Basic-Fit.
 
 Ultimate : un ami à chaque séance. Premium : un ami par semaine, ou à chaque séance si tu t'es inscrit avant le 17 décembre 2024. À partir de 16 ans, avec l'accord des parents au club jusqu'à 18 ans. Vérifie les conditions de ton contrat.
 
@@ -71,7 +74,7 @@ Ultimate : un ami à chaque séance. Premium : un ami par semaine, ou à chaque 
 - **Mot de passe** : saisi uniquement sur le site de Basic-Fit, jamais dans l'application.
 - **Retour de connexion** : pendant la connexion seulement, Windows associe l'adresse `com.basicfit.trainingapp:` à Basic Easy. L'association est retirée juste après.
 - **Sur le PC** : les jetons de connexion et les profils sont chiffrés avec ton compte Windows (DPAPI), dans `%LOCALAPPDATA%\BasicEasy`.
-- **Dans le lien** : prénom, formule, club, date d'abonnement, numéro de carte, identifiant d'appareil et visites, chiffrés en AES-GCM. Aucun jeton de connexion.
+- **Dans le lien** : prénom, formule, club, date d'abonnement, numéro de carte, identifiant d'appareil, lien d'inscription d'amis et visites, chiffrés en AES-GCM. Aucun jeton de connexion.
 - **La clé** se trouve après le `#` du lien : le navigateur ne l'envoie pas au serveur.
 - **Sur le téléphone** : les données restent dans le stockage du navigateur. **Effacer sur cet appareil** les supprime, sans révoquer les liens déjà envoyés.
 - **Couper le lien synchronisé** supprime le Gist. Une copie déjà téléchargée reste lisible et son QR utilisable ; **Renouveler l'accès QR** sert à le bloquer.

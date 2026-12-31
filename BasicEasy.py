@@ -48,7 +48,7 @@ class App:
         self.root, self.profiles = root, profiles
         self.current = profiles[0] if profiles else None
         self.busy = False
-        self.receive = self.browser = None  # connexion en cours
+        self.receive = self.browser = self.collect = None  # connexion ou page Amis en cours
         self.events = queue.Queue()
         root.title(f'{NAME} {core.VERSION}')
         root.configure(bg=PAPER)
@@ -94,6 +94,8 @@ class App:
             address = core.take_return() if self.receive else None
             if address:
                 self.receive(address)
+            if self.collect:
+                self.collect()
         finally:  # une erreur ne doit pas figer l'interface
             self.root.after(100, self.tick)
 
@@ -101,7 +103,7 @@ class App:
         """Arrête d'attendre le retour et ferme la fenêtre privée ouverte par l'application."""
         if self.receive:
             core.unlisten()
-        browser, self.receive, self.browser = self.browser, None, None
+        browser, self.receive, self.browser, self.collect = self.browser, None, None, None
         if browser and browser.poll() is None:
             browser.terminate()
 
@@ -194,6 +196,7 @@ class App:
             self.line('Le portique peut refuser ton QR. Actualise pour réessayer l’activation.', 10, state[1])
         actions = self.row(14)
         button(actions, 'Actualiser', lambda: self.run('sync'), 'main').pack(side='left', padx=(0, 8))
+        button(actions, 'Mes amis', self.friends).pack(side='left', padx=(0, 8))
         button(actions, 'Se reconnecter', self.login).pack(side='left')
 
         self.line('Lien pour ton téléphone', 12, INK, True)
@@ -254,7 +257,7 @@ class App:
 
     def enable(self):
         if messagebox.askyesno('Synchronisation facultative',
-            'Envoyer le prénom, la formule, le club, le numéro de carte, l’identifiant d’appareil (qui sert à créer ton QR) et les visites, chiffrés, à un Gist GitHub non répertorié ? '
+            'Envoyer le prénom, la formule, le club, le numéro de carte, l’identifiant d’appareil (qui sert à créer ton QR), ton lien d’inscription d’amis et les visites, chiffrés, à un Gist GitHub non répertorié ? '
             'Le Gist reste accessible par son adresse. La clé de lecture est dans le lien privé. '
             'Les identifiants de connexion restent sur ce PC. GitHub CLI doit être connecté.'):
             self.run('publish')
@@ -329,6 +332,69 @@ class App:
             except OSError:
                 self.events.put(lambda: messagebox.showerror(NAME, 'Edge ou Chrome est requis pour la fenêtre privée.'))
         threading.Thread(target=open_window, daemon=True).start()
+
+    def friends(self):
+        """Ouvre la page Amis officielle et enregistre le lien d'inscription dès qu'il est copié."""
+        if self.busy:
+            return
+        self.show()
+        for w in self.page.winfo_children():
+            w.destroy()
+        p = self.current
+        self.line('Mes amis', 20, INK, True)
+        self.line('Mon Basic-Fit s’ouvre dans une fenêtre privée, avec ta session. Tu peux y voir et gérer ta liste d’amis.', 11)
+        self.line('Pour inviter depuis ton téléphone, choisis « Ajouter un ami à votre liste », puis copie le lien d’inscription. '
+                  'Il est enregistré ici automatiquement.', 11)
+        self.wait('En attente du lien d’inscription')
+        if p.get('invite'):
+            self.line('Un lien est déjà enregistré. En copier un nouveau le remplace.')
+        button(self.page, 'Fermer', self.show).pack(anchor='w', pady=8)
+        self.fit_page()
+        before = self.clipboard()
+
+        def collect():
+            text = self.clipboard()
+            if text == before or not core.set_invite(p, text):
+                return
+            self.save()
+            self.show('Lien d’inscription enregistré.' if p.get('gist')
+                      else 'Lien d’inscription enregistré. Recopie le lien ci-dessous sur ton téléphone.')
+            self.root.lift()
+            self.root.focus_force()
+            if p.get('gist'):
+                self.run('publish')
+        self.collect = collect
+
+        def opened(process):
+            def keep():
+                if self.collect is collect:
+                    self.browser = process
+                else:
+                    process.terminate()
+            self.events.put(keep)
+
+        def failed(text):
+            if self.collect is collect:
+                self.show(text)
+
+        def work():
+            try:
+                url = asyncio.run(asyncio.wait_for(core.friends_url(p, self.save), timeout=40))
+                if self.collect is collect:
+                    core.private_browser(url, opened, secret=True)
+            except BasicFitAuthError:
+                self.events.put(lambda: failed('Session expirée. Utilise « Se reconnecter », puis réessaie.'))
+            except OSError:
+                self.events.put(lambda: failed('Ouverture impossible. Vérifie ta connexion et qu’Edge ou Chrome est installé.'))
+            except Exception:
+                self.events.put(lambda: failed('Page Amis indisponible. Réessaie plus tard.'))
+        threading.Thread(target=work, daemon=True).start()
+
+    def clipboard(self):
+        try:
+            return self.root.clipboard_get()
+        except tk.TclError:
+            return ''
 
     def run(self, action, grant=None):
         if self.busy:

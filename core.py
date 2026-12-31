@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import gzip
+import html
 import json
 import os
 import re
@@ -15,22 +16,23 @@ import uuid
 import winreg
 from datetime import datetime, date
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import aiohttp
 import win32crypt
 from basicfit import (API_BASE, AuthManager, BasicFitClient, REDIRECT_URI,
                       TokenSet, parse_redirect, start_login)
-from basicfit.constants import APP_HEADERS
+from basicfit.constants import APP_HEADERS, PORTAL_URL
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 SITE = 'https://justr4mzi.github.io/basic-easy/'
 ROOT = Path(os.environ['LOCALAPPDATA']) / 'BasicEasy'
 OLD_ROOT = Path(os.environ['LOCALAPPDATA']) / 'FitCarnet'
 FILE = ROOT / 'profils.dat'
-VERSION = '0.3.0'
+VERSION = '0.4.0'
 
 DEVICE_RE = re.compile(r'J[0-9a-f]{36}')
+INVITE_RE = re.compile(r'https://member\.basic-fit\.com/friends/[\w./?=&%-]{1,300}')
 SECURE_RE = re.compile(r'X[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}')
 
 
@@ -143,7 +145,8 @@ def take_return():
         return None
 
 
-def private_browser(url, opened=lambda process: None):
+def private_browser(url, opened=lambda process: None, secret=False):
+    """secret : l'adresse passe par une page locale, pour ne pas figurer dans la liste des processus."""
     choices = [('Microsoft/Edge/Application/msedge.exe', '--inprivate'),
                ('Google/Chrome/Application/chrome.exe', '--incognito')]
     for path, flag in choices:
@@ -151,6 +154,12 @@ def private_browser(url, opened=lambda process: None):
             exe = Path(os.environ.get(root, '')) / path
             if exe.is_absolute() and exe.is_file():
                 with tempfile.TemporaryDirectory(prefix='BasicEasy-', ignore_cleanup_errors=True) as tmp:
+                    if secret:
+                        page = Path(tmp) / 'ouvrir.html'
+                        page.write_text('<meta charset="utf-8"><meta name="referrer" content="no-referrer">'
+                                        f'<meta http-equiv="refresh" content="0;url={html.escape(url)}">Ouverture de Mon Basic-Fit…',
+                                        encoding='utf-8')
+                        url = page.as_uri()
                     process = subprocess.Popen([str(exe), flag, '--user-data-dir='+tmp, '--no-first-run',
                                                 '--no-default-browser-check', '--disable-sync', '--new-window', url],
                                                creationflags=subprocess.CREATE_NO_WINDOW)
@@ -252,9 +261,31 @@ async def sync(profile, persist, grant=None, force=False):
         profile['data'] = dict(name=(member.name or '').split(' ')[0][:50],
                                plan=str(member.membership_type or ''), club=str(member.home_club or ''),
                                card=str(member.card_number or ''), device=profile['device'],
+                               invite=profile.get('invite', ''),
                                since=iso_day(member.member_since), updated=datetime.now().astimezone().isoformat(),
                                visits=sorted(items, reverse=True))
         persist()
+
+
+async def friends_url(profile, persist):
+    """Page Amis de Mon Basic-Fit, ouverte avec la session, comme le fait l'application officielle."""
+    async with aiohttp.ClientSession(headers=device_ids(profile, persist)) as session:
+        def remember(t):
+            profile['tokens'] = t.to_dict()
+            persist()
+
+        client = BasicFitClient.create(TokenSet.from_dict(profile['tokens']), session=session,
+                                       token_updated=remember, locale='fr')
+        token = await client._auth.async_get_access_token()
+    return PORTAL_URL + '/sso?' + urlencode({'token': token, 'returl': '/friends?app=true'})
+
+
+def set_invite(profile, text):
+    """Enregistre le lien d'inscription s'il en est un ; renvoie False sinon."""
+    if not INVITE_RE.fullmatch(text.strip()):
+        return False
+    profile['invite'] = profile['data']['invite'] = text.strip()
+    return True
 
 
 async def renew(profile, persist):

@@ -2,10 +2,21 @@
 const $=id=>document.getElementById(id);
 const base=new URL('./',location.href).href, store='basiceasy.v1';
 // manual : ajouts du compte affiché ; others : ajouts des autres comptes, par numéro de carte.
-const empty=()=>({manual:[],others:{},profile:null,source:null});
+// friends : liste personnelle d'amis invités ; invites : lien d'inscription collé ici, par numéro de carte.
+const empty=()=>({manual:[],others:{},friends:[],invites:{},profile:null,source:null});
 const isVisit=v=>Array.isArray(v)&&v.length===3&&v.every(s=>typeof s==='string')&&/^\d{4}-\d\d-\d\d$/.test(v[0]);
 const isObject=o=>!!o&&typeof o==='object'&&!Array.isArray(o);
 const isProfile=p=>isObject(p)&&!!p.updated&&Array.isArray(p.visits)&&p.visits.every(isVisit);
+// Lien d'inscription donné par Basic-Fit, jamais une adresse de connexion.
+function inviteUrl(text){
+  try{
+    const u=new URL(String(text).trim());
+    if(u.protocol!=='https:'||u.port||u.username||u.password||!/(^|\.)basic-fit\.com$/.test(u.hostname)||
+      /^(login|auth)\./.test(u.hostname)||/oauth|\/login|\/sso|access_token|refresh_token|[?&#](code|state|token)=/i.test(u.href)||
+      (u.pathname==='/'&&!u.search&&!u.hash)||u.href.length>1400)return '';
+    return u.href;
+  }catch{return ''}
+}
 let startNotice='';
 // Un stockage illisible ne doit jamais bloquer la page : on garde ce qui est valable
 // et on met l'original de côté.
@@ -22,6 +33,8 @@ function read(){
     if(clean.profile&&typeof s.source==='string')clean.source=s.source;
     if(isObject(s.others))for(const [card,list] of Object.entries(s.others))
       if(Array.isArray(list))clean.others[card]=list.filter(isVisit);
+    if(Array.isArray(s.friends))clean.friends=s.friends.filter(f=>isObject(f)&&typeof f.name==='string'&&typeof f.card==='string');
+    if(isObject(s.invites))for(const [card,url] of Object.entries(s.invites))if(inviteUrl(url))clean.invites[card]=url;
     return clean;
   }catch{
     startNotice='Données locales illisibles : réimporte ton lien privé.';
@@ -29,7 +42,7 @@ function read(){
     return empty();
   }
 }
-let state=read(),limit=30,timer,serial=0,shownDay='';
+let state=read(),timer,serial=0,shownDay='';
 const pad=n=>String(n).padStart(2,'0');
 const day=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const fmt=(d,opts={dateStyle:'medium'})=>new Date(d+'T12:00:00').toLocaleDateString('fr-FR',opts);
@@ -57,7 +70,7 @@ function el(tag,text){
 function rows(){
   return [...state.manual,...(state.profile?.visits||[])].sort((a,b)=>(b[0]+b[1]).localeCompare(a[0]+a[1]));
 }
-function list(target,items,editable=false){
+function list(target,items){
   target.replaceChildren();
   if(!items.length)target.append(el('p','Aucune visite à afficher.'));
   for(const v of items){
@@ -66,19 +79,8 @@ function list(target,items,editable=false){
     const manual=state.manual.includes(v);
     name.append(el('b',club||'Club non précisé'),el('small',fmt(date)+(manual?' · ajout manuel':'')));
     entry.append(name,el('time',hour||'—'));
-    if(manual&&editable){
-      const remove=el('button','×');remove.setAttribute('aria-label','Supprimer la visite');
-      remove.onclick=()=>{if(confirm('Supprimer cette visite ?')){state.manual=state.manual.filter(x=>x!==v);save();render()}};
-      entry.append(remove);
-    }
     target.append(entry);
   }
-}
-function historyList(){
-  const query=$('search').value.toLowerCase().trim();
-  const selected=rows().filter(([d,,club])=>d.startsWith($('period').value)&&club.toLowerCase().includes(query));
-  $('count').textContent=selected.length+' visite'+(selected.length===1?'':'s');
-  list($('visits'),selected.slice(0,limit),true);$('more').hidden=selected.length<=limit;
 }
 function render(){
   const p=state.profile,visits=rows(),now=new Date(),today=day(now);
@@ -103,26 +105,16 @@ function render(){
     bar.append(fill,fmt(d,{weekday:'short'}));$('graph').append(bar);
   });
   list($('recent'),visits.slice(0,3));
-  const old=$('period').value;
-  $('period').replaceChildren(new Option('Toutes les dates',''));
-  for(const m of new Set(visits.map(v=>v[0].slice(0,7))))$('period').add(new Option(fmt(m+'-01',{month:'long',year:'numeric'}),m));
-  $('period').value=old;if($('period').selectedIndex<0)$('period').selectedIndex=0;
-  historyList();
+  drawFriends();
   if(!$('qr').hidden)drawQr();
 }
-$('more').onclick=()=>{limit+=30;historyList()};
-$('search').oninput=$('period').onchange=()=>{limit=30;historyList()};
-$('openAdd').onclick=()=>{
-  const now=new Date();
-  $('date').value=$('date').max=day(now)+'T'+pad(now.getHours())+':'+pad(now.getMinutes());
-  $('gym').value=state.profile?.club||'';$('add').showModal();
-};
-$('form').onsubmit=e=>{
-  e.preventDefault();const gym=$('gym').value.trim();if(!gym)return;
-  state.manual.push([...$('date').value.split('T'),gym]);$('add').close();
-  $('search').value=$('period').value='';save();render();
-};
 const decode=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
+// Amis et lien ajoutés avant le premier import : on les rattache au compte importé.
+function adoptFriends(p){
+  if(state.profile||!p.card)return;
+  for(const f of state.friends)if(!f.card)f.card=p.card;
+  if(state.invites['']){state.invites[p.card]??=state.invites[''];delete state.invites['']}
+}
 function switchManual(p){
   const before=state.profile?.card,after=p.card;
   if(!before||!after||before===after)return;
@@ -151,7 +143,8 @@ async function load(fragment,refresh=false){
     if(!isProfile(p))throw Error();
     if(serial!==id)return;
     if(!refresh&&state.profile&&fragment!==state.source&&!confirm('Remplacer les données importées sur cet appareil ?'))return;
-    switchManual(p);state.profile=p;state.source=mode==='g'?fragment:null;qrGuid='';
+    if(p.invite&&p.invite!==state.profile?.invite)delete state.invites[p.card||''];
+    adoptFriends(p);switchManual(p);state.profile=p;state.source=mode==='g'?fragment:null;qrGuid='';
     const saved=save();render();
     if(!refresh)tab('qr');
     if(saved)notice('Carnet mis à jour · '+p.visits.length+' visites importées.');
@@ -179,25 +172,57 @@ $('clean').onclick=()=>{
     serial++;localStorage.removeItem(store);localStorage.removeItem(store+'.illisible');location.replace(base);
   }
 };
+// -- Amis : la liste reste sur ce téléphone, l'inscription se fait sur le site de Basic-Fit.
 let invite='';
-$('invite').oninput=()=>{invite='';$('output').hidden=true;$('inviteqr').replaceChildren()};
-$('generate').onclick=()=>{
-  try{
-    const u=new URL($('invite').value.trim());
-    if(u.protocol!=='https:'||u.port||u.username||u.password||!/(^|\.)basic-fit\.com$/.test(u.hostname)||
-      /^(login|auth)\./.test(u.hostname)||/oauth|\/login|access_token|refresh_token|[?&#](code|state|token)=/i.test(u.href)||
-      (u.pathname==='/'&&!u.search&&!u.hash)||u.href.length>1400)throw Error();
-    const code=qrcode(0,'M');code.addData(u.href);code.make();
-    $('inviteqr').innerHTML=code.createSvgTag(5,20);invite=u.href;$('output').hidden=false;
-    $('output').scrollIntoView({block:'nearest'});
-  }catch{notice('Utilise le lien d’inscription HTTPS donné par Basic-Fit (member.basic-fit.com/friends/…), pas une adresse de connexion.')}
-};
-async function share(url,copy=false){
-  try{
-    if(navigator.share&&!copy)await navigator.share({url});
-    else{await navigator.clipboard.writeText(url);notice('Lien copié.')}
-  }catch(e){if(e.name!=='AbortError')prompt('Copie ce lien :',url)}
+const account=()=>state.profile?.card||'';
+function drawFriends(){
+  invite=state.invites[account()]||inviteUrl(state.profile?.invite||'');
+  $('setup').hidden=!!invite;$('output').hidden=!invite;$('addfriend').hidden=!invite;
+  if(invite){
+    const code=qrcode(0,'M');code.addData(invite);code.make();
+    $('inviteqr').innerHTML=code.createSvgTag(5,20);$('fill').href=invite;
+  }else $('inviteqr').replaceChildren();
+  const mine=state.friends.filter(f=>f.card===account());
+  $('friendhint').hidden=!!invite&&mine.length>0;
+  $('friendhint').textContent=invite?'Écris un prénom : l’invitation s’ouvre, prête à envoyer.':'Enregistre d’abord ton lien d’inscription ci-dessous.';
+  $('friends').replaceChildren();
+  for(const f of mine){
+    const entry=el('div',''),name=el('div',''),actions=el('div','');
+    entry.className='entry';actions.className='actions';
+    name.append(el('b',f.name),el('small',f.joined?'Inscrit':'Invité le '+fmt(f.date||day(new Date()))));
+    const add=(text,action)=>{const b=el('button',text);b.onclick=action;actions.append(b);return b};
+    if(f.joined)add('On y va',()=>goNow(f));
+    else{
+      if(invite)add('Renvoyer',()=>sendInvite(f));
+      add('Inscrit',()=>{f.joined=true;save();render()});
+    }
+    add('×',()=>{if(confirm('Retirer '+f.name+' de cette liste ? Sa place dans ta liste Basic-Fit ne change pas.')){state.friends=state.friends.filter(x=>x!==f);save();render()}})
+      .setAttribute('aria-label','Retirer '+f.name);
+    entry.append(name,actions);$('friends').append(entry);
+  }
 }
+async function share(url,copy=false,text=''){
+  try{
+    if(navigator.share&&!copy)await navigator.share({...(text&&{text}),...(url&&{url})});
+    else{await navigator.clipboard.writeText([text,url].filter(Boolean).join(' '));notice(text?'Message copié, prêt à coller.':'Lien copié.')}
+  }catch(e){if(e.name!=='AbortError')prompt('Copie ce texte :',[text,url].filter(Boolean).join(' '))}
+}
+const sendInvite=f=>share(invite,false,`Salut ${f.name}, inscris-toi avec ce lien pour venir t’entraîner avec moi à Basic-Fit :`);
+function goNow(f){
+  const end=new Date(Date.now()+15*60000);
+  share('',false,`${f.name}, je viens d’entrer à Basic-Fit. Scanne ton QR avant ${pad(end.getHours())}:${pad(end.getMinutes())}.`);
+}
+$('addfriend').onsubmit=e=>{
+  e.preventDefault();const name=$('friendname').value.trim();if(!name||!invite)return;
+  const f={name,card:account(),joined:false,date:day(new Date())};
+  state.friends.push(f);$('friendname').value='';save();render();sendInvite(f);
+};
+$('generate').onclick=()=>{
+  const url=inviteUrl($('invite').value);
+  if(!url)return notice('Utilise le lien d’inscription HTTPS donné par Basic-Fit (member.basic-fit.com/friends/…), pas une adresse de connexion.');
+  state.invites[account()]=url;$('invite').value='';if(save())notice('Lien enregistré. Tu peux inviter tes amis.');render();
+};
+$('change').onclick=()=>{$('setup').hidden=false;$('output').hidden=true;$('invite').value=invite};
 $('copy').onclick=()=>share(invite,true);
 $('share').onclick=()=>share(invite);
 $('public').onclick=()=>share(base);

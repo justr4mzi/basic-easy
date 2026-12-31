@@ -127,6 +127,12 @@ class Checks(unittest.TestCase):
         asyncio.run(core.ensure_qr(client, FakeSession(204), p))
         self.assertEqual(p['qr'], 'active')
 
+    def test_friends_url(self):
+        p = {'tokens': {'refresh_token': 'x'}}
+        with patch.object(core.BasicFitClient, 'create', return_value=mock_client()):
+            url = asyncio.run(core.friends_url(p, lambda: None))
+        self.assertEqual(url, 'https://my.basic-fit.com/sso?token=tok&returl=%2Ffriends%3Fapp%3Dtrue')
+
     def test_gm2_payload(self):
         """Le format GM2 attendu : GM2:<carte>:<guid>:<temps>:<hachage 8 caractères>."""
         import hashlib
@@ -303,6 +309,23 @@ class Window(unittest.TestCase):
         self.unlisten.assert_called()
         self.assertIsNone(app.receive)
         self.assertEqual([p['label'] for p in app.profiles], ['Test'])
+
+    def test_friend_link_is_collected(self):
+        data = dict(name='A', plan='', club='', visits=[], updated='2026-12-31T10:00:00', card='V0', device='J0')
+        p = dict(label='Test', key='00' * 32, qr='active', data=data)
+        app = BasicEasy.App(self.root, [p])
+        text = ['avant']
+        with patch.object(app, 'clipboard', side_effect=lambda: text[0]), \
+                patch.object(core, 'friends_url', AsyncMock(return_value='https://my.basic-fit.com/')):
+            app.friends()
+            for other in ('mot de passe', 'https://exemple.fr/friends/x', 'https://member.basic-fit.com.exemple.fr/friends/x'):
+                text[0] = other
+                app.collect()
+                self.assertNotIn('invite', p)
+            text[0] = 'https://member.basic-fit.com/friends/fr-FR/register/ABCD1234'
+            app.collect()
+        self.assertEqual(p['data']['invite'], text[0])
+        self.assertIsNone(app.collect)
 
     def test_cancelled_account_is_not_saved(self):
         app = BasicEasy.App(self.root, [])

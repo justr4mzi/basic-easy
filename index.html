@@ -17,7 +17,7 @@
 <header><div class="wrap"><img src="icon-192.png" width="38" alt="">Basic Easy<button id="install">Installer</button></div></header>
 <main class="wrap">
 <div role="status" id="status" hidden></div>
-<nav><button data-tab="qr" aria-pressed="true">Mon QR</button><button data-tab="home">Aperçu</button><button data-tab="history">Visites</button><button data-tab="friend">Inviter</button><button data-tab="settings">Compte</button></nav>
+<nav><button data-tab="qr" aria-pressed="true">Mon QR</button><button data-tab="friend">Inviter</button><button data-tab="home">Aperçu</button><button data-tab="settings">Compte</button></nav>
 <section id="home" hidden>
 <article class="hero">
 <span id="plan">Mon carnet</span>
@@ -25,9 +25,9 @@
 <div id="club">Retrouve tes visites et ton QR d’entrée au club.</div>
 <div class="stats"><div><strong id="monthly">0</strong>ce mois</div><div><strong id="weekly">0</strong>cette semaine</div><div><strong id="total">0</strong>au total</div></div>
 </article>
-<article id="start"><h2>Relier mon PC</h2><p>Ouvre le lien privé créé par BasicEasy.exe ou colle-le ici. Tu peux aussi tenir ton carnet à la main.</p><button class="primary" data-tab="settings">Importer mon lien</button></article>
+<article id="start"><h2>Relier mon PC</h2><p>Ouvre le lien privé créé par BasicEasy.exe ou colle-le ici.</p><button class="primary" data-tab="settings">Importer mon lien</button></article>
 <article><div class="row"><h2>Les 7 derniers jours</h2><small>Entrées</small></div><div id="graph"></div></article>
-<article><div class="row"><h2>Dernières visites</h2><button data-tab="history">Tout voir</button></div><div id="recent"></div></article>
+<article><div class="row"><h2>Dernières visites</h2></div><div id="recent"></div></article>
 <button class="wide" data-tab="qr">Ouvrir mon QR d’entrée</button>
 </section>
 <section id="qr">
@@ -42,25 +42,20 @@
 </article>
 <article><h2>Comment ça marche</h2><p>Basic-Fit accepte le QR de l’application officielle. Ici, le même code est recalculé localement toutes les 5 secondes à partir de ton numéro de carte et de l’identifiant d’appareil contenus dans ton lien privé.</p><p>Présente l’écran au portique comme le QR de l’application. Si le portique refuse, vérifie que l’heure de ton téléphone est automatique, puis réessaie. Un seul appareil peut être actif à la fois : si tu utilises le QR de l’application officielle, réactualise depuis le PC pour reprendre la main.</p></article>
 </section>
-<section id="history" hidden>
-<h1>Mes visites</h1>
-<article><div class="row"><h2>Historique</h2><button id="openAdd">+ Ajouter</button></div>
-<label>Rechercher un club<input id="search" type="search" placeholder="Nom du club"></label>
-<label>Période<select id="period"><option value="">Toutes les dates</option></select></label>
-<p id="count"></p><div id="visits"></div><button id="more" hidden>Afficher la suite</button></article>
-</section>
 <section id="friend" hidden>
-<h1>À deux au club</h1>
-<article><h2>Inviter un ami</h2>
-<p>L’invitation passe par Basic-Fit, pas par Basic Easy : tu ajoutes ton ami à ta liste d’amis officielle, Basic-Fit crée son lien d’inscription, et ton ami reçoit son propre QR code.</p>
-<ol><li>Ouvre Mon Basic-Fit et connecte-toi.</li><li>Rubrique « S’entraîner ensemble », puis « Ajouter un ami à votre liste ».</li><li>Copie le lien d’inscription que Basic-Fit te donne, et colle-le ici.</li></ol>
-<a class="primary" href="https://my.basic-fit.com/" target="_blank" rel="noopener noreferrer">Ouvrir Mon Basic-Fit ↗</a>
-<p id="rules"></p></article>
-<article><h2>QR du lien d’inscription</h2>
-<p>Colle le lien d’inscription Basic-Fit : tu obtiens un QR à faire scanner, ou tu envoies le lien tel quel par SMS, WhatsApp ou mail. Ton ami remplit le formulaire une seule fois (nom, date de naissance, mail) et confirme depuis son adresse.</p>
+<h1>Inviter un ami</h1>
+<article><h2>Mes amis</h2>
+<form id="addfriend"><label>Prénom de ton ami<input id="friendname" required maxlength="40" autocomplete="off"></label><button class="primary">Ajouter et inviter</button></form>
+<p id="friendhint"></p><div id="friends"></div></article>
+<article><h2>Mon lien d’inscription</h2>
+<div id="setup"><p>Basic-Fit te donne un lien pour inscrire tes amis. Enregistre-le une fois, il servira pour toutes tes invitations.</p>
+<ol><li>Sur ton PC : dans Basic Easy, clique sur « Mes amis », copie le lien d’inscription, puis réimporte ton lien privé ici.</li><li>Ou sur ce téléphone : ouvre Mon Basic-Fit, « S’entraîner ensemble », « Ajouter un ami à votre liste », copie le lien et colle-le ci-dessous.</li></ol>
+<p><a href="https://my.basic-fit.com/friends" target="_blank" rel="noopener noreferrer">Ouvrir Mon Basic-Fit ↗</a></p>
 <label>Lien d’inscription Basic-Fit<input id="invite" type="url" autocomplete="off" placeholder="https://member.basic-fit.com/friends/…"></label>
-<button class="primary" id="generate">Créer le QR d’invitation</button>
-<div id="output" hidden><div id="inviteqr"></div><b>Lien d’inscription · à scanner ou à envoyer</b><p>Une fois inscrit, ton ami reçoit de Basic-Fit son QR personnel. Ce lien-ci sert uniquement à son inscription.</p><button id="share">Partager le lien</button> <button id="copy">Copier</button></div></article>
+<button class="primary" id="generate">Enregistrer mon lien</button></div>
+<div id="output" hidden><p>Ton ami peut scanner ce QR pour s’inscrire. Ce n’est pas un QR d’entrée.</p><div id="inviteqr"></div>
+<div class="actions"><button id="share">Partager le lien</button><button id="copy">Copier</button><a class="primary" id="fill" target="_blank" rel="noopener noreferrer">Remplir avec mon ami ↗</a><button id="change">Changer de lien</button></div></div>
+<p id="rules"></p></article>
 <article><h2>Comment ton ami entre</h2>
 <p>Basic-Fit fournit à ton ami son QR personnel : il ne change pas tant qu’il figure dans ta liste d’amis. Au club, tu entres d’abord, puis ton ami scanne son QR dans les 15 minutes qui suivent ton passage.</p>
 <p>À partir de 16 ans ; de 16 à 18 ans, accord des parents au club. Ton ami n’a pas besoin d’abonnement.</p>
@@ -70,7 +65,7 @@
 <article><h2>Mon abonnement</h2><p id="details"></p><button id="sync" hidden>Actualiser</button>
 <p><a href="https://my.basic-fit.com/" target="_blank" rel="noopener noreferrer">Gérer sur Mon Basic-Fit ↗</a></p>
 <a href="https://www.basic-fit.com/fr-fr/service-a-la-clientele" target="_blank" rel="noopener noreferrer">Service client ↗</a></article>
-<article><h2>Importer mon lien privé</h2><p>Le lien donne accès à ton carnet et à ton QR. Garde-le pour toi. L’import remplace les visites synchronisées et conserve tes ajouts manuels. Si tu importes un autre compte, ceux du compte précédent sont mis de côté et reviennent quand tu réimportes son lien.</p>
+<article><h2>Importer mon lien privé</h2><p>Le lien donne accès à ton carnet et à ton QR. Garde-le pour toi. Si tu importes un autre compte, il remplace celui affiché.</p>
 <label>Lien créé par BasicEasy.exe<input id="private" type="password" autocomplete="off" placeholder="https://…/#…"></label><button class="primary" id="load">Importer</button></article>
 <article><h2>Confidentialité</h2><p>Les données affichées sont conservées dans ce navigateur. L’effacement local ne révoque pas les liens déjà envoyés. Pour supprimer une synchronisation en ligne, supprime le Gist depuis ton compte GitHub.</p>
 <button id="clean">Effacer sur cet appareil</button></article>
@@ -78,6 +73,5 @@
 </section>
 <footer>Basic Easy · Outil indépendant de Basic-Fit<br>QR, visites et invitations fonctionnent depuis ton lien privé.</footer>
 </main>
-<dialog id="add"><form id="form"><h2>Nouvelle visite</h2><label>Club<input id="gym" required maxlength="90"></label><label>Entrée<input type="datetime-local" id="date" required></label><div class="row"><button type="button" data-close>Annuler</button><button class="primary">Enregistrer</button></div></form></dialog>
 <dialog id="help"><h2>Sur ton écran d’accueil</h2><p>Sur iPhone, ouvre cette page dans Safari. Touche Partager → Sur l’écran d’accueil → Ajouter. Sur Android, choisis Installer dans le menu Chrome.</p><p>Ouvre ensuite Basic Easy depuis son icône. Si le carnet est vide, colle ton lien privé dans Compte → Importer.</p><button data-close>Compris</button></dialog>
 </body></html>
