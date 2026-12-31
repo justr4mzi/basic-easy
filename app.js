@@ -32,9 +32,28 @@ function read(){
 let state=read(),timer,serial=0,shownDay='';
 const pad=n=>String(n).padStart(2,'0');
 const day=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
-const fmt=(d,opts={dateStyle:'medium'})=>new Date(d+'T12:00:00').toLocaleDateString('fr-FR',opts);
+// -- Langue : celle du téléphone, ou celle choisie dans Compte. Les textes sont écrits en français.
+let lang='fr';
+try{lang=localStorage.getItem(store+'.langue')||''}catch{lang=''}
+if(lang!=='fr'&&lang!=='en')lang=/^fr/i.test(navigator.language||'fr')?'fr':'en';
+const locale=()=>lang==='en'?'en-GB':'fr-FR';
+function t(text,...values){
+  if(lang==='en'&&Object.hasOwn(english,text))text=english[text];
+  return values.reduce((s,v,i)=>s.replaceAll(`{${i}}`,v),text);
+}
+if(lang==='en'){
+  document.documentElement.lang='en';
+  const walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+  while(walk.nextNode()){
+    const node=walk.currentNode,text=node.data.trim();
+    if(text)node.data=node.data.replace(text,()=>t(text));
+  }
+}
+$('lang').value=lang;
+$('lang').onchange=()=>{try{localStorage.setItem(store+'.langue',$('lang').value)}catch{}location.reload()};
+const fmt=(d,opts={dateStyle:'medium'})=>new Date(d+'T12:00:00').toLocaleDateString(locale(),opts);
 function notice(text){
-  clearTimeout(timer);$('status').hidden=false;$('status').textContent=text;
+  clearTimeout(timer);$('status').hidden=false;$('status').textContent=t(text);
   timer=setTimeout(()=>$('status').hidden=true,7500);
 }
 function save(){
@@ -108,7 +127,7 @@ $('install').onclick=()=>{
 };
 $('help').addEventListener('close',()=>{history.replaceState(null,'',base);keepForIcon()});
 function el(tag,text){
-  const e=document.createElement(tag);e.textContent=text;return e;
+  const e=document.createElement(tag);e.textContent=typeof text==='string'?t(text):text;return e;
 }
 function rows(){
   return [...state.manual,...(state.profile?.visits||[])].sort((a,b)=>(b[0]+b[1]).localeCompare(a[0]+a[1]));
@@ -120,7 +139,7 @@ function list(target,items){
     const [date,hour,club]=v,entry=el('div',''),name=el('div','');
     entry.className='entry';
     const manual=state.manual.includes(v);
-    name.append(el('b',club||'Club non précisé'),el('small',fmt(date)+(manual?' · ajout manuel':'')));
+    name.append(el('b',club||'Club non précisé'),el('small',fmt(date)+(manual?' · '+t('ajout manuel'):'')));
     entry.append(name,el('time',hour||'—'));
     target.append(entry);
   }
@@ -129,10 +148,10 @@ function render(){
   const p=state.profile,visits=rows(),now=new Date(),today=day(now);
   shownDay=today;
   $('start').hidden=!!p;
-  $('plan').textContent=p?.plan||'Mon carnet';
-  $('hello').textContent=p?.name?'Bonjour '+p.name:'Mes entraînements';
-  $('club').textContent=p?.club||'Retrouve tes visites et ton QR d’entrée au club.';
-  $('details').textContent=p?[p.name,p.plan,p.club,p.since?'Abonnement depuis le '+fmt(p.since):'', p.card?'Carte '+p.card:'', 'Données du '+new Date(p.updated).toLocaleString('fr-FR'),state.source?'Synchronisation via le PC':'Copie ponctuelle'].filter(Boolean).join(' · '):'Aucun compte importé.';
+  $('plan').textContent=p?.plan||t('Mon carnet');
+  $('hello').textContent=p?.name?t('Bonjour {0}',p.name):t('Mes entraînements');
+  $('club').textContent=p?.club||t('Retrouve tes visites et ton QR d’entrée au club.');
+  $('details').textContent=p?[p.name,p.plan,p.club,p.since?t('Abonnement depuis le {0}',fmt(p.since)):'', p.card?t('Carte {0}',p.card):'', t('Données du {0}',new Date(p.updated).toLocaleString(locale())),t(state.source?'Synchronisation via le PC':'Copie ponctuelle')].filter(Boolean).join(' · '):t('Aucun compte importé.');
   $('sync').hidden=!state.source;
   const monday=new Date(now);monday.setDate(now.getDate()-(now.getDay()+6)%7);
   $('monthly').textContent=visits.filter(v=>v[0].startsWith(today.slice(0,7))).length;
@@ -149,6 +168,32 @@ function render(){
   list($('recent'),visits.slice(0,3));
   if(!$('qr').hidden)drawQr();
 }
+// -- Rappels : 3 heures entre deux entrées, 15 minutes entre deux gourdes. Tout reste sur le téléphone.
+const pauses={entered:[180,'Je suis entré','Prochaine entrée à {0}'],drank:[15,'Gourde remplie','Prochaine gourde à {0}']};
+function readPauses(){
+  try{const p=JSON.parse(localStorage.getItem(store+'.pauses'));return isObject(p)&&p.card===state.profile?.card?p:{}}catch{return {}}
+}
+function pauseEnd(id){
+  const now=Date.now();let start=Number(readPauses()[id])||0;
+  if(id==='entered')for(const v of (state.profile?.visits||[]).slice(0,5)){ // entrée déjà connue du PC
+    const at=Date.parse(v[0]+'T'+v[1]);if(at<=now&&at>start)start=at;
+  }
+  const end=start+pauses[id][0]*60000;
+  return start<=now&&end>now?end:0;
+}
+function drawPauses(){
+  $('pauses').hidden=!state.profile?.card;
+  for(const [id,[,label,active]] of Object.entries(pauses)){
+    const end=pauseEnd(id);
+    $(id).textContent=end?t(active,new Date(end).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'})):t(label);
+    $(id).classList.toggle('on',!!end);
+  }
+}
+for(const id of Object.keys(pauses))$(id).onclick=()=>{
+  if(pauseEnd(id)&&!confirm(t('Recommencer le compte à partir de maintenant ?')))return;
+  try{localStorage.setItem(store+'.pauses',JSON.stringify({...readPauses(),card:state.profile?.card,[id]:Date.now()}))}catch{notice('Stockage indisponible : les modifications ne seront pas conservées.')}
+  drawPauses();
+};
 const decode=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
 function switchManual(p){
   const before=state.profile?.card,after=p.card;
@@ -157,8 +202,9 @@ function switchManual(p){
   state.manual=Object.hasOwn(state.others,after)?state.others[after]:[];
   delete state.others[after];
 }
-async function load(fragment,refresh=false){
-  const id=++serial;
+let loaded=0;
+async function load(fragment,refresh=false,quiet=false){
+  const id=++serial;loaded=Date.now();
   try{
     const [mode,key,body,extra]=fragment.split('.');
     if(extra!==undefined||!['s','g'].includes(mode)||!key||key.length!==43||!body)throw Error();
@@ -177,11 +223,13 @@ async function load(fragment,refresh=false){
     const p=await new Response(stream).json();
     if(!isProfile(p))throw Error();
     if(serial!==id)return;
-    if(!refresh&&state.profile&&fragment!==state.source&&!confirm('Remplacer les données importées sur cet appareil ?'))return;
+    if(!refresh&&state.profile&&fragment!==state.source&&!confirm(t('Remplacer les données importées sur cet appareil ?')))return;
+    const same=quiet&&state.profile?.updated===p.updated;
     switchManual(p);state.profile=p;state.source=mode==='g'?fragment:null;qrGuid='';
     const saved=save();render();
     if(!refresh)tab('qr');
-    if(saved)notice('Carnet mis à jour · '+p.visits.length+' visites importées.');
+    if(same&&saved)return;
+    if(saved)notice(t('Carnet mis à jour · {0} visites importées.',p.visits.length));
     else notice('Carnet affiché, mais non enregistré : stockage plein ou bloqué. Garde ton lien privé.');
   }catch{
     // Le lien a déjà quitté la barre d'adresse : on le remet dans Compte pour réessayer.
@@ -197,7 +245,7 @@ function readHash(){
   }else if(hash.startsWith('i.')){ // ouverture depuis l'icône : ne sert que si sa mémoire est vide
     history.replaceState(null,'',base);openIcon(hash.slice(2));
   }else if(hash){history.replaceState(null,'',base);return load(hash)}
-  if(state.source&&navigator.onLine)load(state.source,true);
+  if(state.source&&navigator.onLine)load(state.source,true,true);
 }
 window.addEventListener('hashchange',readHash);
 $('load').onclick=()=>{
@@ -207,15 +255,15 @@ $('load').onclick=()=>{
 };
 $('sync').onclick=()=>load(state.source,true);
 $('clean').onclick=()=>{
-  if(confirm('Supprimer le profil, le lien et toutes les visites de ce navigateur ?')){
-    serial++;state=empty();document.cookie='basiceasy='+cookieTail+0;localStorage.removeItem(store);localStorage.removeItem(store+'.icone');localStorage.removeItem(store+'.illisible');location.replace(base);
+  if(confirm(t('Supprimer le profil, le lien et toutes les visites de ce navigateur ?'))){
+    serial++;state=empty();document.cookie='basiceasy='+cookieTail+0;localStorage.removeItem(store);localStorage.removeItem(store+'.icone');localStorage.removeItem(store+'.pauses');localStorage.removeItem(store+'.illisible');location.replace(base);
   }
 };
 async function share(url){
   try{
     if(navigator.share)await navigator.share({url});
     else{await navigator.clipboard.writeText(url);notice('Lien copié.')}
-  }catch(e){if(e.name!=='AbortError')prompt('Copie ce lien :',url)}
+  }catch(e){if(e.name!=='AbortError')prompt(t('Copie ce lien :'),url)}
 }
 $('public').onclick=()=>share(base);
 
@@ -233,10 +281,11 @@ async function gm2(p){
   return 'GM2:'+p.card+':'+qrGuid+':'+iat+':'+hash.slice(-8).toUpperCase();
 }
 async function drawQr(){
+  drawPauses();
   const p=state.profile,box=$('qrbox'),info=$('qrinfo'),meta=$('qrmeta'),tools=$('qrtools'),time=$('qrtime');
   $('qrimport').hidden=!!(p&&p.card&&p.device);
   if(!p||!p.card||!p.device){
-    box.replaceChildren();info.hidden=false;info.textContent=iphone&&standalone?'Ton compte n’a pas suivi depuis Safari. Colle ton lien privé une fois : l’icône le gardera.':'Importe ton lien privé pour afficher ton QR d’entrée. Il est calculé sur cet appareil, sans serveur.';
+    box.replaceChildren();info.hidden=false;info.textContent=t(iphone&&standalone?'Ton compte n’a pas suivi depuis Safari. Colle ton lien privé une fois : l’icône le gardera.':'Importe ton lien privé pour afficher ton QR d’entrée. Il est calculé sur cet appareil, sans serveur.');
     meta.hidden=true;tools.hidden=true;time.hidden=true;return;
   }
   info.hidden=true;meta.hidden=false;tools.hidden=false;
@@ -244,7 +293,7 @@ async function drawQr(){
     const payload=await gm2(p);
     const code=qrcode(0,'M');code.addData(payload);code.make();
     box.innerHTML=code.createSvgTag({cellSize:5,margin:20,scalable:true});
-    meta.textContent='Carte '+p.card+' · nouveau code toutes les 5 secondes';
+    meta.textContent=t('Carte {0} · nouveau code toutes les 5 secondes',p.card);
     time.hidden=false;time.replaceChildren(el('i',''));  // relance la barre de 5 secondes
   }catch{
     time.hidden=true;box.replaceChildren(el('p','QR indisponible sur cet appareil. Réessaie après un rechargement de la page.'));
@@ -272,6 +321,7 @@ document.addEventListener('visibilitychange',()=>{
   if(document.hidden)return;
   if(shownDay!==day(new Date()))render();
   if(!$('qr').hidden){drawQr();wake()}
+  if(state.source&&navigator.onLine&&Date.now()-loaded>120000)load(state.source,true,true); // retour sur l'application
 });
 const fullElement=()=>document.fullscreenElement||document.webkitFullscreenElement;
 async function setFull(on){

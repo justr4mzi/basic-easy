@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import vm from 'node:vm';
 
-const code=['qr.js','app.js'].map(f=>readFileSync(new URL(f,import.meta.url),'utf8')).join('\n;');
+const code=['qr.js','english.js','app.js'].map(f=>readFileSync(new URL(f,import.meta.url),'utf8')).join('\n;');
 const html=readFileSync(new URL('index.html',import.meta.url),'utf8');
 const wait=(ms=10)=>new Promise(r=>setTimeout(r,ms));
 
@@ -16,8 +16,8 @@ class El{
   addEventListener(n,f){this['on'+n]=f} setAttribute(k,v){this.attrs[k]=v} scrollIntoView(){} showModal(){} close(){}
   get selectedIndex(){return 0} set selectedIndex(v){}
 }
-function page({stored=null,full=false,answer=true,iphone=false,standalone=false,jar=new Map(),hash=''}={}){
-  const ids={},data=new Map(stored===null?[]:[['basiceasy.v1',stored]]),docEvents={},winEvents={},locks=[];
+function page({language='fr-FR',store={},stored=null,full=false,answer=true,iphone=false,standalone=false,jar=new Map(),hash=''}={}){
+  const ids={},data=new Map(stored===null?[]:[['basiceasy.v1',stored]]),_=Object.entries(store).forEach(([k,v])=>data.set(k,v)),docEvents={},winEvents={},locks=[];
   for(const [,tag,id] of html.matchAll(/<(\w+)[^>]*\bid="([^"]+)"/g))ids[id]=new El(tag);
   const sections=['home','qr','settings'].map(id=>{const e=ids[id];e.id=id;e.hidden=id!=='qr';return e});
   const box={full};
@@ -25,14 +25,14 @@ function page({stored=null,full=false,answer=true,iphone=false,standalone=false,
   const document={head:new El('head'),
     get cookie(){const at=new URL(location.href).pathname;return [...jar].filter(([,c])=>at.startsWith(c.path)).map(([k,c])=>k+'='+c.value).join('; ')},
     set cookie(t){const [,k,value,path,age]=/^(\w+)=([^;]*); path=([^;]+);.* max-age=(\d+)/.exec(t);+age?jar.set(k,{value,path}):jar.delete(k)},
-    hidden:false,body:new El('body'),getElementById:id=>{assert.ok(ids[id],'id absent de index.html : '+id);return ids[id]},
+    hidden:false,body:new El('body'),documentElement:{},createTreeWalker:()=>({nextNode:()=>false}),getElementById:id=>{assert.ok(ids[id],'id absent de index.html : '+id);return ids[id]},
     createElement:t=>new El(t),querySelectorAll:s=>s==='section'?sections:[],addEventListener:(n,f)=>(docEvents[n]??=[]).push(f)};
   const window={scrollTo(){},addEventListener:(n,f)=>(winEvents[n]??=[]).push(f)};
-  const ctx=vm.createContext({document,window,console,URL,Blob,Response,TextEncoder,DecompressionStream,Uint8Array,TextDecoder,crypto,atob,btoa,AbortSignal,
+  const ctx=vm.createContext({NodeFilter:{SHOW_TEXT:4},document,window,console,URL,Blob,Response,TextEncoder,DecompressionStream,Uint8Array,TextDecoder,crypto,atob,btoa,AbortSignal,
     setTimeout:()=>0,clearTimeout(){},setInterval:(f,ms)=>{box.every=ms;return 1},clearInterval(){},confirm:()=>answer,prompt(){},matchMedia:()=>({matches:false}),
     history:{replaceState(a,b,u){location.href=new URL(u,location.href).href}},location,fetch:async()=>{throw Error('réseau coupé')},
     Option:class{constructor(t,v){this.text=t;this.value=v}},
-    navigator:{onLine:true,standalone,userAgent:iphone?'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)':'',wakeLock:{request:async()=>{const l={released:false,release(){this.released=true}};locks.push(l);return l}}},
+    navigator:{language,onLine:true,standalone,userAgent:iphone?'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)':'',wakeLock:{request:async()=>{const l={released:false,release(){this.released=true}};locks.push(l);return l}}},
     localStorage:{getItem:k=>data.get(k)??null,setItem:(k,v)=>{if(box.full)throw Error('plein');data.set(k,v)},removeItem:k=>data.delete(k)}});
   vm.runInContext(code,ctx);
   return {jar,location,ids,data,locks,document,box,run:s=>vm.runInContext(s,ctx),
@@ -144,4 +144,30 @@ test("plein écran sans l'API Fullscreen",async()=>{
 test('deux onglets ne s’écrasent pas',()=>{
   const p=page();p.data.set('basiceasy.v1',JSON.stringify({manual:[['2026-12-02','18:00','Paris']],profile:null,source:null}));
   p.fireWin('storage',{key:'basiceasy.v1'});assert.equal(p.state().manual.length,1);
+});
+test('rappels : 3 heures après l’entrée, 15 minutes après la gourde',async()=>{
+  const p=page();assert.ok(p.ids.pauses.hidden!==false);await open(p,profile('V1'));p.run('drawPauses()');
+  assert.equal(p.ids.pauses.hidden,false);assert.equal(p.ids.entered.textContent,'Je suis entré');
+  p.ids.entered.onclick();p.ids.drank.onclick();
+  assert.match(p.ids.entered.textContent,/^Prochaine entrée à \d\d:\d\d$/);assert.match(p.ids.drank.textContent,/^Prochaine gourde à/);
+  const left=id=>p.run(`Math.round((pauseEnd('${id}')-Date.now())/60000)`);
+  assert.equal(left('entered'),180);assert.equal(left('drank'),15);
+  await open(p,profile('V2'));p.run('drawPauses()');assert.equal(p.ids.entered.textContent,'Je suis entré'); // autre compte
+  const at=new Date(Date.now()-60*60000),two=n=>String(n).padStart(2,'0');
+  await open(p,profile('V3',[[`${at.getFullYear()}-${two(at.getMonth()+1)}-${two(at.getDate())}`,`${two(at.getHours())}:${two(at.getMinutes())}`,'Lyon']]));
+  assert.ok(Math.abs(left('entered')-120)<=1); // visite déjà connue du PC
+});
+test('anglais selon le téléphone, ou au choix',async()=>{
+  const p=page({language:'en-US'});await open(p,profile('V1'));
+  assert.match(p.ids.status.textContent,/0 visits imported/);assert.equal(p.ids.hello.textContent,'Hi Test V1');
+  assert.equal(page({language:'en-US',store:{'basiceasy.v1.langue':'fr'}}).ids.hello.textContent,'Mes entraînements');
+  assert.equal(page({language:'de-DE'}).ids.hello.textContent,'My workouts');
+});
+test('toute la page est traduite',()=>{
+  const english=vm.runInNewContext(code.slice(code.indexOf('const english='),code.indexOf("'use strict';\nconst $="))+';english');
+  const shown=html.slice(html.indexOf('<body>')).replace(/<select[\s\S]*?<\/select>/g,'').split(/<[^>]+>/).map(s=>s.trim()).filter(s=>/[a-zà-ÿ]/i.test(s)&&s!=='Basic Easy');
+  const script=readFileSync(new URL('app.js',import.meta.url),'utf8').replace(/^\s*\/\/.*$|\s\/\/ .*$/gm,'');
+  const texts=[...script.matchAll(/'([^'\n]*)'/g)].map(m=>m[1]).filter(s=>/[à-ÿÀ-Ý’]|^[A-Z][a-z]+ [a-z]/.test(s));
+  assert.ok(shown.length>40&&texts.length>25);
+  assert.deepEqual([...new Set([...shown,...texts])].filter(s=>!Object.hasOwn(english,s)),[]);
 });

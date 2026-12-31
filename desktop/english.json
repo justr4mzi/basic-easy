@@ -188,5 +188,11 @@
 "Réponse GitHub inattendue.": "Unexpected response from GitHub.",
 "Le Gist a été supprimé sur GitHub. Tes données sont à jour : copie le nouveau lien ou réactive la synchronisation.": "The Gist was deleted on GitHub. Your data is up to date: copy the new link or turn automatic updates back on.",
 "Il manque « Microsoft Edge WebView2 » sur ce PC. Installe-le depuis le site de Microsoft, puis rouvre Basic Easy.": "“Microsoft Edge WebView2” is missing on this PC. Install it from Microsoft’s website, then reopen Basic Easy.",
-"Tes comptes sont illisibles. Les données existantes sont conservées.": "Your accounts can’t be read. The existing data is kept."
+"Tes comptes sont illisibles. Les données existantes sont conservées.": "Your accounts can’t be read. The existing data is kept.",
+"QR inactif": "QR inactive",
+"Prochaine entrée vers {0}": "Next entry around {0}",
+"Ton QR n’est plus actif": "Your QR is no longer active",
+"Basic-Fit risque de le refuser au portique. L’appli officielle ou un autre appareil a sans doute pris le relais.": "Basic-Fit may refuse it at the gate. The official app or another device has probably taken over.",
+"Une fois réactivé, n’ouvre plus l’appli officielle : Basic-Fit limite le nombre de changements d’appareil.": "Once it’s reactivated, don’t open the official app again: Basic-Fit limits device changes.",
+"Réactiver": "Reactivate"
 }

@@ -25,7 +25,7 @@ main:focus{outline:0}
 /* Menu */
 aside{display:flex;flex-direction:column;padding:10px 8px 12px 12px;min-height:0}
 .brand{display:flex;align-items:center;gap:10px;padding:8px 8px 20px;font-weight:700;font-size:15px;font-stretch:112%}
-.brand img{width:26px;height:26px;border-radius:7px}
+.brand svg{height:25px;margin:4px 0 2px 4px}
 nav{display:grid;gap:2px}
 nav button,.who{display:flex;align-items:center;gap:11px;width:100%;border:0;background:none;border-radius:10px;padding:9px 10px;text-align:left;color:var(--mute);font-weight:550;transition:background .12s,color .12s}
 nav button:hover,.who:hover{background:var(--hover);color:var(--ink)}
@@ -172,3 +172,4 @@ dialog .push{justify-content:flex-end;padding-top:22px}
 .news .btn{margin-left:auto}
 @media(max-width:960px){.view{padding:28px}.pass{--cut:194px}}
 @media(prefers-reduced-motion:reduce){*,*::after{animation-duration:.01s!important;transition:none!important}.spin,.wait i{animation-duration:2.4s!important}}
+.stub .next{display:block;margin-top:4px;font-weight:650}

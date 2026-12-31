@@ -343,6 +343,9 @@ def account(label='Test', **more):
     return dict(label=label, key='00' * 32, qr='active', data=data, tokens={'refresh_token': 'secret'}, member=label, **more)
 
 
+CHECK_QR = core.check_qr  # la vraie fonction : les tests de la fenêtre la remplacent
+
+
 def settle():
     """Attend toutes les actions de fond, y compris celles qu'elles lancent."""
     end = time.monotonic() + 8
@@ -362,6 +365,10 @@ class Window(unittest.TestCase):
             self.addCleanup(p.stop)
         self.take_return.return_value = None
         self.states = []
+        self.check_qr = AsyncMock(return_value=False)  # jamais de vraie connexion pendant les tests
+        p = patch.object(core, 'check_qr', self.check_qr)
+        p.start()
+        self.addCleanup(p.stop)
 
     def app(self, *profiles, read=None, lang=True):
         return BasicEasy.App(list(profiles), self.states.append, read or Mock(return_value=True), {'dark': False, 'lang': 'fr'} if lang else {'dark': False})
@@ -573,6 +580,46 @@ class Window(unittest.TestCase):
             with self.assertRaises(OSError):  # fichier absent : l'ancienne version reste en place
                 core.swap(exe, new)
             self.assertEqual(exe.read_bytes(), b'nouvelle version')
+
+    def test_qr_check_never_activates(self):
+        """La vérification lit l'état du QR ; elle ne doit jamais activer un appareil."""
+        for state, before, after in (({'hasQrAccess': True, 'shouldSwap': False}, 'pending', 'active'), ({'hasQrAccess': True, 'shouldSwap': True}, 'active', 'lost'),
+                                     ({'hasQrAccess': False, 'shouldSwap': False}, 'active', 'lost'), (None, 'active', 'active')):
+            p = dict(account(), qr=before, tokens={})
+            client = Mock(_api_get=AsyncMock(return_value={'qrState': state, 'member': {'restrictedEntryTime': 120}}), get_visits=AsyncMock(return_value=[]))
+            with patch.object(core.TokenSet, 'from_dict'), patch.object(core.BasicFitClient, 'create', return_value=client), \
+                    patch.object(core.aiohttp.ClientSession, 'post') as post, patch.object(core, 'ensure_qr') as ensure:
+                asyncio.run(CHECK_QR(p, lambda: None))
+            self.assertEqual((p['qr'], p.get('pause')), (after, 120 if state else None))
+            client._api_get.assert_awaited_once_with('/member/info')
+            post.assert_not_called()
+            ensure.assert_not_called()
+
+    def test_new_visit_arrives_alone(self):
+        p = account()
+        p['data']['visits'] = [['2026-12-30', '18:00', 'Lyon']]
+        found = [SimpleNamespace(start_time=t, date=t[:10], club='Lyon') for t in ('2026-12-31T09:30:00', '2026-12-30T18:00:00')]
+        client = Mock(_api_get=AsyncMock(return_value={'qrState': {'hasQrAccess': True, 'shouldSwap': False}}), get_visits=AsyncMock(return_value=found))
+        with patch.object(core.TokenSet, 'from_dict'), patch.object(core.BasicFitClient, 'create', return_value=client):
+            self.assertIs(asyncio.run(CHECK_QR(p, lambda: None)), True)
+            self.assertEqual(p['data']['visits'], [['2026-12-31', '09:30', 'Lyon'], ['2026-12-30', '18:00', 'Lyon']])
+            self.assertIs(asyncio.run(CHECK_QR(p, lambda: None)), False)  # déjà connu : rien ne change
+        app = self.app(dict(p, gist='a' * 32))
+        for new, count in ((False, 0), (True, 1)):  # le téléphone n'est mis à jour que s'il y a du nouveau
+            self.check_qr.return_value = new
+            with patch.object(core, 'publish') as publish:
+                app.check_qr()
+                settle()
+            self.assertEqual(publish.call_count, count)
+
+    def test_lost_qr_is_shown(self):
+        app = self.app(dict(account(), qr='lost'))
+        app.run('ready')
+        settle()
+        self.check_qr.assert_awaited_once()  # vérifié à l'ouverture
+        app.run('rename', '')
+        self.assertEqual(app.state()['account']['ready'], 'lost')
+        self.assertEqual(app.state()['account']['pause'], 180)
 
     def test_language(self):
         app = self.app(account(), lang=False)

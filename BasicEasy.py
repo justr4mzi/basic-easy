@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import ctypes
+import itertools
 import json
 import os
 import secrets
@@ -103,7 +104,8 @@ class App:
             ready = bool(d.get('card') and d.get('device'))
             view.update(name=d['name'], plan=d['plan'], club=d['club'], card=d['card'][-4:], updated=d['updated'],
                         since=d.get('since', ''), visits=d['visits'], gist=bool(p.get('gist')),
-                        ready='ok' if ready and p.get('qr') == 'active' else 'pending' if ready else 'none',
+                        pause=p.get('pause', 180),
+                        ready={'active': 'ok', 'lost': 'lost'}.get(p.get('qr'), 'pending') if ready else 'none',
                         scan=self.scan(p) if ready else '')
         view['friends'] = {'state': state, 'at': when, 'invite': bool(p.get('invite')), 'list': [
             {'id': f['id'], 'name': f['name'], 'initials': initials(f['name']), 'qr': bool(f.get('link'))} for f in p.get('friends', [])]}
@@ -152,6 +154,7 @@ class App:
     def do_ready(self, _):
         self.push()
         if self.current and self.current.get('data'):
+            self.check_qr()
             self.do_friends('auto')
 
     def do_theme(self, dark):
@@ -196,6 +199,7 @@ class App:
                 self.current = p
                 self.push()
                 if p.get('data'):
+                    self.check_qr()
                     self.do_friends('auto')
 
     def do_open(self, name):
@@ -477,6 +481,28 @@ class App:
             name = f'{base} {count}'
         return name
 
+    def check_qr(self):
+        """Vérifie en silence le QR et les nouveaux passages, sans rien changer chez Basic-Fit."""
+        p = self.current
+        if not p or not p.get('tokens') or not p.get('data'):
+            return
+
+        def work():
+            try:
+                with self.work:
+                    if not any(x is p for x in self.profiles):
+                        return
+                    if asyncio.run(asyncio.wait_for(core.check_qr(p, self.save), timeout=25)) and p.get('gist'):
+                        core.publish(p)  # le téléphone suit
+                        self.save()
+            except core.GistGone as err:
+                self.save()
+                return self.say(str(err), False)
+            except Exception:
+                return  # hors ligne ou session expirée : le dernier état connu reste affiché
+            self.push()
+        threading.Thread(target=work, daemon=True).start()
+
     def check_update(self):
         try:
             found = asyncio.run(core.newer_version())
@@ -502,9 +528,8 @@ def page():
     """Assemble l'affichage en un seul document : aucun serveur local, aucun fichier distant."""
     read = lambda name: (HERE / name).read_text(encoding='utf-8')
     font = base64.b64encode((HERE / 'desktop/archivo.woff2').read_bytes()).decode()
-    icon = base64.b64encode((HERE / 'icon-192.png').read_bytes()).decode()
     return (read('desktop/window.html').replace('/*STYLE*/', read('desktop/style.css').replace('FONT', font))
-            .replace('ICON', icon).replace('/*QR*/', read('qr.js')).replace('/*APP*/', read('desktop/window.js').replace('/*ENGLISH*/', read('desktop/english.json'))))
+            .replace('/*QR*/', read('qr.js')).replace('/*APP*/', read('desktop/window.js').replace('/*ENGLISH*/', read('desktop/english.json'))))
 
 
 class HiddenPage:
@@ -668,9 +693,11 @@ def main(profiles, script=None):
             script(app, window)
             return
         remove_old()
-        while True:
-            app.check_update()
-            time.sleep(3 * 3600)
+        for turn in itertools.count(1):
+            if turn % 12 == 1:  # toutes les 3 heures
+                app.check_update()
+            time.sleep(15 * 60)
+            app.check_qr()
     # Dossier à nous plutôt que celui de la bibliothèque, qui n'est jamais effacé.
     webview.start(started, gui='edgechromium', icon=str(HERE / 'app.ico'), private_mode=False, storage_path=folder)
     leave()

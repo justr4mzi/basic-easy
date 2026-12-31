@@ -8,14 +8,15 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Basic Easy</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Basic Easy">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="app.css">
-<script defer src="qr.js"></script><script defer src="app.js"></script>
+<script defer src="qr.js"></script><script defer src="english.js"></script><script defer src="app.js"></script>
 </head>
 <body>
-<header><div class="wrap"><img src="mark.svg" alt="">Basic Easy<button id="install">Installer</button></div></header>
+<header><div class="wrap"><picture><source media="(min-width:330px)" srcset="wide.svg"><img src="mark.svg" alt="Basic Easy"></picture><button id="install">Installer</button></div></header>
 <main class="wrap">
 <div role="status" id="status" hidden></div>
 <nav><button data-tab="qr" aria-pressed="true">Mon QR</button><button data-tab="home">Aperçu</button><button data-tab="settings">Compte</button></nav>
@@ -41,6 +42,7 @@
 <p id="qrmeta" hidden></p>
 <div class="row" id="qrtools" hidden><button id="qrfs">Plein écran</button><button id="qrstop">Réduire</button></div>
 </article>
+<article id="pauses" hidden><h2>Après ton passage</h2><p>Touche quand c’est fait : tu verras à quelle heure tu peux rescanner.</p><div class="row"><button id="entered"></button><button id="drank"></button></div></article>
 <article><h2>Comment ça marche</h2><p>Basic-Fit accepte le QR de l’application officielle. Ici, le même code est recalculé localement toutes les 5 secondes à partir de ton numéro de carte et de l’identifiant d’appareil contenus dans ton lien privé.</p><p>Présente l’écran au portique comme le QR de l’application. Si le portique refuse, vérifie que l’heure de ton téléphone est automatique, puis réessaie. Un seul appareil peut être actif à la fois : si tu utilises le QR de l’application officielle, réactualise depuis le PC pour reprendre la main.</p></article>
 </section>
 <section id="settings" hidden><h1>Mon compte</h1>
@@ -51,6 +53,7 @@
 <label>Lien créé par BasicEasy.exe<input id="private" type="password" autocomplete="off" placeholder="https://…/#…"></label><button class="primary" id="load">Importer</button></article>
 <article><h2>Confidentialité</h2><p>Les données affichées sont conservées dans ce navigateur. L’effacement local ne révoque pas les liens déjà envoyés. Pour supprimer une synchronisation en ligne, supprime le Gist depuis ton compte GitHub.</p>
 <button id="clean">Effacer sur cet appareil</button></article>
+<article><h2>Langue</h2><select id="lang" aria-label="Langue"><option value="fr">Français</option><option value="en">English</option></select></article>
 <article><h2>Partager l’application</h2><p>Ce lien ouvre l’application vide, sans ton historique.</p><button id="public">Partager Basic Easy</button></article>
 </section>
 <footer>Basic Easy · Outil indépendant de Basic-Fit<br>Ton QR et tes visites fonctionnent depuis ton lien privé.</footer>

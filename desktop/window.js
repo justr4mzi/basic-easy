@@ -88,20 +88,25 @@ document.addEventListener('click',e=>{if(menu&&!e.target.closest('.menu')){menu=
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&menu){menu=false;drawMenu()}});
 document.addEventListener('contextmenu',e=>{if(!e.target.closest('input'))e.preventDefault()});
 
+// Basic-Fit impose un délai entre deux entrées (3 heures le plus souvent).
+function nextEntry(a){
+  const last=a.visits.filter(v=>v[1]).map(v=>Date.parse(v[0]+'T'+v[1])).reduce((x,y)=>Math.max(x,y),0),end=last+a.pause*60000,now=Date.now();
+  return last<=now&&end>now?new Date(end).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit'}):'';
+}
 const views={
   home(a){
-    const label={ok:'QR prêt',pending:'QR non confirmé',none:'QR indisponible'}[a.ready],busy=state.busy;
+    const label={ok:'QR prêt',lost:'QR inactif',pending:'QR non confirmé',none:'QR indisponible'}[a.ready],busy=state.busy;
     const now=new Date(),today=day(now),done=new Set(a.visits.map(v=>v[0])),month=a.visits.filter(v=>v[0].startsWith(today.slice(0,7))).length;
     const first=shift(now,-(now.getDay()+6)%7-17*7);
     const cells=Array.from({length:18*7},(_,i)=>{const d=shift(first,i),key=day(d);
       return h('i',{class:[done.has(key)&&'did',key===today&&'now',key>today&&'later'].filter(Boolean).join(' ')||null,title:key>today?null:d.toLocaleDateString(locale(),{weekday:'long',day:'numeric',month:'long'})+(done.has(key)?' : '+t('séance'):'')})});
-    const friends=a.friends.list,weeks=streak(done,now);
+    const friends=a.friends.list,weeks=streak(done,now),next=nextEntry(a);
     return [
       h('div',{class:'top'},h('h1',{},now.toLocaleDateString(locale(),{weekday:'long',day:'numeric',month:'long'}).replace(/^./,c=>c.toUpperCase()))),
       h('section',{class:'pass','aria-label':'Carte de membre'},
         h('div',{},h('div',{class:'name'},a.name||a.label),
           h('dl',{},[['Club',a.club],['Formule',a.plan],['Carte',a.card&&'•••• '+a.card]].filter(x=>x[1]).map(([k,v])=>h('div',{},h('dt',{},k),h('dd',{title:v},v))))),
-        h('div',{class:'stub'},h('div',{},h('div',{class:'state'},label),h('small',{},t('Actualisé {0}',ago(Date.parse(a.updated))))),
+        h('div',{class:'stub'},h('div',{},h('div',{class:'state'},label),h('small',{},t('Actualisé {0}',ago(Date.parse(a.updated)))),next&&h('small',{class:'next'},t('Prochaine entrée vers {0}',next))),
           btn(busy?'En cours':'Actualiser',()=>call('sync'),'dark-on',busy?'spin':'refresh'))),
       h('div',{class:'pair'},
         h('section',{class:'card'},h('h2',{},'Tes séances'),
@@ -197,7 +202,16 @@ function render(){
     if(fresh)body.classList.add('enter');
     main.dataset.key=key;main.replaceChildren(body);main.scrollTop=fresh?0:top;drawn=mark;
   }
-  drawToast(toast);proposeUpdate();
+  drawToast(toast);warnQr();proposeUpdate();
+}
+let warned='';
+function warnQr(){ // une fois par compte, tant que le QR n’est pas redevenu actif
+  const a=state.account;
+  if(!a)return;
+  if(a.ready!=='lost'){if(warned===a.id)warned='';return}
+  if(warned===a.id||state.busy||state.login||state.managing||$('ask').open)return;
+  warned=a.id;
+  ask('Ton QR n’est plus actif',['Basic-Fit risque de le refuser au portique. L’appli officielle ou un autre appareil a sans doute pris le relais.','Une fois réactivé, n’ouvre plus l’appli officielle : Basic-Fit limite le nombre de changements d’appareil.'],'Réactiver',()=>call('sync'),false,'Plus tard');
 }
 let proposed='';
 function proposeUpdate(){ // une seule fois par version et par ouverture, jamais pendant une action

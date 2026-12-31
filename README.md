@@ -24,7 +24,9 @@
 | **Synchronisation** | Facultative, par un Gist GitHub chiffré : le lien reste le même après chaque mise à jour |
 | **Amis** | Dans l'application Windows : ton invitation prête à envoyer et ta liste d'amis, mise à jour toute seule |
 | **Mode sombre** | Un interrupteur dans l'application Windows ; la page web suit le téléphone |
-| **Français et anglais** | L'application Windows suit la langue du PC, modifiable dans **Réglages** |
+| **Alerte QR** | À l'ouverture, l'application Windows vérifie auprès de Basic-Fit que ton QR est toujours actif, sans rien modifier |
+| **Rappels** | L'heure de ta prochaine entrée (3 heures) et de ta prochaine gourde (15 minutes). L'entrée est détectée seule tant que l'application Windows est ouverte ; sinon, un bouton sur le téléphone |
+| **Français et anglais** | L'application suit la langue du PC, la page web celle du téléphone ; modifiable dans les deux |
 | **Mises à jour** | Proposées à l'ouverture, installées en un clic, versions de test comprises |
 | **Hors ligne** | Une fois installée, la page fonctionne avec les dernières données importées |
 
@@ -54,7 +56,7 @@ Si le carnet est vide après l'installation, colle ton lien dans **Compte → Im
 | Rien ne se passe après la connexion | Copie l'adresse de retour affichée par le navigateur et colle-la dans l'application sous **Rien ne se passe après la connexion ?** |
 | Le portique refuse le QR | Mets l'heure du téléphone en automatique, puis clique sur **Actualiser** sur le PC |
 | « QR non confirmé » | Basic-Fit n'a pas validé l'appareil : clique sur **Actualiser** pour réessayer |
-| L'application officielle a repris la main | Un seul appareil QR est actif par compte : clique sur **Actualiser** sur le PC |
+| « QR inactif » : l'application officielle a repris la main | Un seul appareil QR est actif par compte : clique sur **Réactiver** sur le PC |
 | Le lien privé a fuité | Dans **Réglages**, clique sur **Renouveler**, puis scanne le nouveau code |
 | Le Gist a été supprimé sur GitHub | Actualise, puis copie le nouveau lien ou réactive la synchronisation |
 
@@ -79,6 +81,7 @@ Ultimate : un ami à chaque séance. Premium : un ami par semaine, ou à chaque 
 - **La clé** se trouve après le `#` du lien : le navigateur ne l'envoie pas au serveur.
 - **Sur le téléphone** : les données restent dans le stockage du navigateur. **Effacer sur cet appareil** les supprime, sans révoquer les liens déjà envoyés.
 - **Page Amis** : lue dans l'application, sans fenêtre visible ; ses cookies sont effacés juste après.
+- **Vérification du QR** : à l'ouverture puis toutes les 15 minutes, l'application lit chez Basic-Fit l'état de ton QR et tes nouveaux passages.
 - **Nouvelle version** : à l'ouverture puis toutes les 3 heures, l'application demande à GitHub le numéro de la dernière version. Rien n'est téléchargé sans ton accord, et l'empreinte du fichier est vérifiée avant l'installation.
 - **Couper la mise à jour automatique** supprime le Gist. Une copie déjà téléchargée reste lisible et son QR utilisable ; **Renouveler l'accès QR** sert à le bloquer.
 
@@ -122,6 +125,8 @@ Après toute modification de la page web, lance `python version.py` avant de pub
 | `index.html`, `app.css`, `app.js` | Page web, servie par GitHub Pages |
 | `sw.js`, `version.py` | Cache hors ligne et son numéro de version |
 | `qr.js` | Générateur de QR |
+| `mark.svg`, `wide.svg` | Logo court et logo complet de la page |
+| `english.js` | Traduction anglaise de la page web |
 | `test_core.py`, `test_app.mjs` | Tests de l'application Windows et de la page web |
 
 ## Licences

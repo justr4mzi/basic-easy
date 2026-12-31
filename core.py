@@ -18,7 +18,7 @@ import uuid
 import winreg
 from contextlib import contextmanager
 from ctypes import wintypes
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
@@ -36,7 +36,7 @@ ROOT = Path(os.environ['LOCALAPPDATA']) / 'BasicEasy'
 OLD_ROOT = Path(os.environ['LOCALAPPDATA']) / 'FitCarnet'
 FILE = ROOT / 'profils.dat'
 CHOICES = ROOT / 'preferences.json'
-VERSION = '1.0.0'
+VERSION = '1.0.1'
 RELEASES = 'https://github.com/justr4mzi/basic-easy/releases'
 
 DEVICE_RE = re.compile(r'J[0-9a-f]{36}')
@@ -381,6 +381,39 @@ async def ensure_qr(client, session, profile, force=False):
             profile['qr'] = 'active'
         else:
             profile['qr'] = 'pending'
+
+
+async def check_qr(profile, persist):
+    """Demande à Basic-Fit si le QR est toujours actif et s'il y a de nouveaux passages.
+
+    Lecture seule : aucun appareil n'est activé. Renvoie True s'il y a un nouveau passage.
+    """
+    async with aiohttp.ClientSession(headers=device_ids(profile, persist)) as session:
+        def remember(t):
+            profile['tokens'] = t.to_dict()
+            persist()
+
+        client = BasicFitClient.create(TokenSet.from_dict(profile['tokens']), session=session,
+                                       token_updated=remember, locale='fr')
+        raw = await client._api_get('/member/info')
+        state, member = raw.get('qrState'), raw.get('member')
+        if not isinstance(state, dict) or not isinstance(state.get('hasQrAccess'), bool):
+            return False  # réponse inattendue : on ne déclenche pas de fausse alerte
+        profile['qr'] = 'active' if state['hasQrAccess'] and state.get('shouldSwap') is not True else 'lost'
+        pause = member.get('restrictedEntryTime') if isinstance(member, dict) else None
+        if isinstance(pause, int) and 0 <= pause <= 1440:
+            profile['pause'] = pause  # minutes entre deux entrées
+        persist()
+        # Les nouveaux passages arrivent tout seuls : l'heure de la prochaine entrée en dépend.
+        visits = await client.get_visits(from_date=date.today() - timedelta(days=7))
+        rows = [row for row in map(visit_row, visits) if row[0]]
+        known = {(v[0], v[1]) for v in profile['data']['visits']}
+        new = [row for row in rows if (row[0], row[1]) not in known]
+        if new:
+            profile['data'].update(visits=sorted(profile['data']['visits'] + new, reverse=True),
+                                   updated=datetime.now().astimezone().isoformat())
+            persist()
+        return bool(new)
 
 
 async def sync(profile, persist, grant=None, force=False, taken=()):

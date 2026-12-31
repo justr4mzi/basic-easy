@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-FILES = ['index.html', 'app.css', 'app.js', 'qr.js', 'manifest.webmanifest', 'mark.svg', 'icon-192.png', 'icon-512.png',
+FILES = ['index.html', 'app.css', 'app.js', 'english.js', 'qr.js', 'manifest.webmanifest', 'mark.svg', 'wide.svg', 'icon-192.png', 'icon-512.png',
          'desktop/archivo.woff2']
 
 
