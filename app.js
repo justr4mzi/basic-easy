@@ -141,7 +141,7 @@ $('clean').onclick=()=>{
   }
 };
 let invite='';
-$('invite').oninput=()=>{invite='';$('output').hidden=true;$('qr').replaceChildren()};
+$('invite').oninput=()=>{invite='';$('output').hidden=true;$('inviteqr').replaceChildren()};
 $('generate').onclick=()=>{
   try{
     const u=new URL($('invite').value.trim());
@@ -149,7 +149,7 @@ $('generate').onclick=()=>{
       /^(login|auth)\./.test(u.hostname)||/oauth|\/login|access_token|refresh_token|[?&#](code|state|token)=/i.test(u.href)||
       (u.pathname==='/'&&!u.search&&!u.hash)||u.href.length>1400)throw Error();
     const code=qrcode(0,'M');code.addData(u.href);code.make();
-    $('qr').innerHTML=code.createSvgTag(5,20);invite=u.href;$('output').hidden=false;
+    $('inviteqr').innerHTML=code.createSvgTag(5,20);invite=u.href;$('output').hidden=false;
     $('output').scrollIntoView({block:'nearest'});
   }catch{notice('Utilise le lien d’inscription HTTPS donné par Basic-Fit (member.basic-fit.com/friends/…), pas une adresse de connexion.')}
 };
