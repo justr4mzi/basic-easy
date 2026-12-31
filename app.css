@@ -1,18 +1,18 @@
 *{box-sizing:border-box}
-:root{--ink:#1c211f;--mute:#5f6964;--line:#dfe3e0;--soft:#f4f5f4;--green:#1b5545}
+:root{--ink:#1e1a17;--mute:#6b635c;--line:#e8e0d8;--soft:#fbf6f0;--orange:#fe7000;--accent:#b04a00}
 body{margin:0;background:var(--soft);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
 .wrap{width:min(100% - 32px,640px);margin:auto}
-header{background:white;border-bottom:1px solid var(--line);padding:calc(10px + env(safe-area-inset-top)) 0 10px}
+header{background:var(--orange);padding:calc(10px + env(safe-area-inset-top)) 0 10px}
 header .wrap,.row,nav,.stats,#graph,.entry{display:flex;align-items:center;justify-content:space-between;gap:8px}
 header .wrap{font-size:17px;font-weight:650}header img{width:28px;height:28px;border-radius:7px}header button{margin-left:auto}
-button,a.primary{display:inline-block;font:inherit;font-size:15px;font-weight:550;border:1px solid #c9cfcb;border-radius:8px;background:white;color:var(--ink);padding:9px 14px;cursor:pointer;text-decoration:none}
-button:hover{background:var(--soft)}a{color:var(--green)}
-button.primary,a.primary,.wide{background:var(--green);border-color:var(--green);color:white}
-button.primary:hover,a.primary:hover,.wide:hover{background:#123d32}.wide{width:100%;padding:13px;font-size:16px}
-:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+button,a.primary{display:inline-block;font:inherit;font-size:15px;font-weight:550;border:1px solid #d8cec4;border-radius:8px;background:white;color:var(--ink);padding:9px 14px;cursor:pointer;text-decoration:none}
+button:hover{background:var(--soft)}a{color:var(--accent)}
+button.primary,a.primary,.wide{background:var(--orange);border-color:var(--orange);color:var(--ink);font-weight:650}
+button.primary:hover,a.primary:hover,.wide:hover{background:#e56300}.wide{width:100%;padding:13px;font-size:16px}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 nav{gap:0;margin:0 0 20px;border-bottom:1px solid var(--line)}
 nav button{flex:1;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--mute);padding:13px 2px 11px;font-size:clamp(13px,3.8vw,15px)}
-nav button:hover{background:none;color:var(--ink)}nav [aria-pressed=true]{color:var(--green);border-color:var(--green)}
+nav button:hover{background:none;color:var(--ink)}nav [aria-pressed=true]{color:var(--ink);border-color:var(--orange);font-weight:650}
 article,dialog,#status{border:1px solid var(--line);border-radius:12px;padding:18px;background:white;margin:12px 0;overflow-wrap:anywhere}
 h1,h2{line-height:1.25;margin:0 0 10px;font-weight:650}h1{font-size:25px;letter-spacing:-.01em}h2{font-size:17px}.row h2{margin:0}
 .hero{background:none;border:0;padding:4px 0 8px}#plan,#club{color:var(--mute);font-size:15px}.hero h1{margin:0}
@@ -21,23 +21,23 @@ h1,h2{line-height:1.25;margin:0 0 10px;font-weight:650}h1{font-size:25px;letter-
 .stats strong{display:block;color:var(--ink);font-size:26px;font-weight:650;line-height:1.2;font-variant-numeric:tabular-nums}
 p,small,footer{color:var(--mute)}p,li{font-size:15px}ol{padding-left:20px}
 #graph{align-items:flex-end;text-align:center;padding-top:12px}#graph div{flex:1;font-size:13px;color:var(--mute)}
-#graph i{display:block;border-radius:3px 3px 0 0;margin:6px auto;width:60%;max-width:32px;background:#a9beb5}#graph div:last-child i{background:var(--green)}
+#graph i{display:block;border-radius:3px 3px 0 0;margin:6px auto;width:60%;max-width:32px;background:#ffc697}#graph div:last-child i{background:var(--orange)}
 .entry{padding:12px 0;border-bottom:1px solid var(--line)}.entry:last-child{border:0;padding-bottom:0}.entry>div{flex:1}.entry small{display:block}
 .entry b{font-size:15px;font-weight:600}.entry time{white-space:nowrap;font-variant-numeric:tabular-nums}
-input,select{width:100%;display:block;background:white;padding:10px 12px;border:1px solid #c9cfcb;border-radius:8px;font:16px system-ui;color:inherit;margin:5px 0 14px;min-width:0}
+input,select{width:100%;display:block;background:white;padding:10px 12px;border:1px solid #d8cec4;border-radius:8px;font:16px system-ui;color:inherit;margin:5px 0 14px;min-width:0}
 label{font-size:14px;font-weight:550;display:block;margin-top:14px}
 dialog{margin:auto;width:min(92%,460px);color:inherit}dialog::backdrop{background:#0008}
 #output{text-align:center}#qr svg,#inviteqr svg{display:block;max-width:100%;height:auto;margin:10px auto}
-.actions{display:flex;flex-wrap:wrap;gap:8px}.entry .actions button{padding:6px 10px;font-size:14px}#output .actions{justify-content:center}#friends .entry{flex-wrap:wrap}#addfriend{margin-bottom:12px}
+.actions{display:flex;flex-wrap:wrap;gap:8px}.entry .actions button{padding:6px 10px;font-size:14px}#output .actions{justify-content:center}#friends .entry .actions{flex:none}summary{font-size:17px;font-weight:650;cursor:pointer}
 /* Le QR occupe toute la largeur du téléphone, sans défilement. */
 #qr article:first-child{text-align:center;padding:16px 6px}#qr article:first-child h1{font-size:20px;margin:0}
 #qrbox svg{width:min(100%,460px,calc(100vh - 300px));min-width:min(100%,220px);margin:0 auto}
 #qrinfo,#qrmeta{padding:0 12px;margin:10px 0}#qrtools{justify-content:center}
 #qrtime{width:min(70%,300px);height:4px;margin:0 auto;border-radius:2px;background:var(--line);overflow:hidden}
-#qrtime i{display:block;height:100%;background:var(--green);transform-origin:left;animation:qrtime 5s linear forwards}
+#qrtime i{display:block;height:100%;background:var(--orange);transform-origin:left;animation:qrtime 5s linear forwards}
 @keyframes qrtime{from{transform:scaleX(1)}to{transform:scaleX(0)}}
 footer{text-align:center;padding:28px 0 calc(28px + env(safe-area-inset-bottom));font-size:13px}
-#status{background:#e8f1ec;border-color:#c3d8cd;position:sticky;top:10px;z-index:2;padding:12px 14px;font-size:15px}
+#status{background:#fff0e3;border-color:#ffc697;position:sticky;top:10px;z-index:2;padding:12px 14px;font-size:15px}
 /* Plein écran : la classe fs suffit, même sans l'API Fullscreen (iPhone). */
 #qrstop,.fs #qrfs{display:none}.fs #qrstop{display:inline-block}.fs #qrtools{justify-content:center}
 .fs header,.fs nav,.fs footer,.fs #qr>h1,.fs #qr article~article,.fs #qr article h1{display:none}

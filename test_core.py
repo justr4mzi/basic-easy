@@ -265,6 +265,74 @@ class Renewal(unittest.TestCase):
         self.assertEqual(p['data']['device'], p['device'])
 
 
+class FakeSocket:
+    """Imite la fenêtre privée : une page Amis intégrée et ses deux adresses de liens."""
+    def __init__(self, friends):
+        self.queue, self.friends = asyncio.Queue(), friends
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        return SimpleNamespace(data=json.dumps(await self.queue.get()))
+
+    async def send_json(self, message):
+        value, params = None, message['params']
+        if message['method'] == 'Page.navigate':
+            for number, origin in ((1, 'https://my.basic-fit.com'), (2, core.FRIENDS_SITE)):
+                await self.queue.put({'method': 'Runtime.executionContextCreated', 'params': {
+                    'context': {'id': number, 'origin': origin, 'auxData': {'isDefault': True}}}})
+        elif message['method'] == 'Runtime.evaluate':
+            assert params['contextId'] == 2
+            if 'location.href' in params['expression']:
+                value = friends_html(self.friends)
+            elif 'link/member' in params['expression']:
+                value = '{"url":"https://member.basic-fit.com/friends/fr-FR/register/ABCD1234"}'
+            else:
+                value = '{"url":"https://exemple.fr/piege"}' if '/b%2F2/' in params['expression'] else '{"url":"https://member.basic-fit.com/friends/v/1"}'
+        await self.queue.put({'id': message['id'], 'result': {'result': {'value': value}}})
+
+
+def friends_html(friends):
+    text = '7:["$","$L1",null,{"initialFriends":' + json.dumps(friends) + ',"quota":{"maxVisits":-1}}]'
+    half = len(text) // 2
+    return ''.join(f'<script>self.__next_f.push({json.dumps([1, part])})</script>' for part in (text[:half], text[half:]))
+
+
+class Friends(unittest.TestCase):
+    def test_read_friends(self):
+        self.assertEqual(core.read_friends(friends_html([])), [])
+        self.assertEqual(core.read_friends(friends_html([{'id': 1, 'name': 'LÉA TEST', 'email': 'x'}, {'id': 2}, 'x'])),
+                         [{'id': '1', 'name': 'Léa Test'}])
+        for page in ('', '<html>Accès refusé</html>', '<script>self.__next_f.push([1,"{\\"initialFriends\\":oups"])</script>'):
+            self.assertIsNone(core.read_friends(page))
+
+    def test_friends_are_stored(self):
+        socket, process = FakeSocket([{'id': 'a1', 'name': 'léa test'}, {'id': 'b/2', 'name': 'max'}]), Mock(**{'poll.return_value': None})
+        profile, saved = {'data': {}}, Mock()
+
+        class Session:
+            async def __aenter__(self): return self
+            async def __aexit__(self, *a): pass
+            def ws_connect(self, *a, **k):
+                context = AsyncMock()
+                context.__aenter__.return_value = socket
+                return context
+
+        with patch.object(core, 'friends_url', AsyncMock(return_value='https://my.basic-fit.com/sso?token=secret')), \
+                patch.object(core, 'start_browser', return_value=process) as start, \
+                patch.object(core, 'debug_page', AsyncMock(return_value='ws')), \
+                patch.object(core.aiohttp, 'ClientSession', Session):
+            self.assertTrue(asyncio.run(core.friends(profile, saved)))
+        self.assertNotIn('secret', str(start.call_args))  # le jeton ne passe pas par la ligne de commande
+        process.terminate.assert_called_once()
+        self.assertEqual(profile['data']['friends'], [
+            {'id': 'a1', 'name': 'Léa Test', 'link': 'https://member.basic-fit.com/friends/v/1'},
+            {'id': 'b/2', 'name': 'Max', 'link': ''}])
+        self.assertTrue(profile['data']['invite'].endswith('/register/ABCD1234'))
+        saved.assert_called_once()
+
+
 class Window(unittest.TestCase):
     """L'interface réelle, avec des données fictives et sans rien enregistrer."""
     def setUp(self):
@@ -310,22 +378,34 @@ class Window(unittest.TestCase):
         self.assertIsNone(app.receive)
         self.assertEqual([p['label'] for p in app.profiles], ['Test'])
 
-    def test_friend_link_is_collected(self):
+    def test_friends_page_follows_the_list(self):
         data = dict(name='A', plan='', club='', visits=[], updated='2026-12-31T10:00:00', card='V0', device='J0')
         p = dict(label='Test', key='00' * 32, qr='active', data=data)
         app = BasicEasy.App(self.root, [p])
-        text = ['avant']
-        with patch.object(app, 'clipboard', side_effect=lambda: text[0]), \
-                patch.object(core, 'friends_url', AsyncMock(return_value='https://my.basic-fit.com/')):
+
+        async def fake(profile, persist, opened, stay, changed):
+            profile.update(invite='https://member.basic-fit.com/friends/x', friends=[dict(id='1', name='Léa Test', link='')])
+            changed()
+            return True
+
+        with patch.object(core, 'friends', fake):
             app.friends()
-            for other in ('mot de passe', 'https://exemple.fr/friends/x', 'https://member.basic-fit.com.exemple.fr/friends/x'):
-                text[0] = other
-                app.collect()
-                self.assertNotIn('invite', p)
-            text[0] = 'https://member.basic-fit.com/friends/fr-FR/register/ABCD1234'
-            app.collect()
-        self.assertEqual(p['data']['invite'], text[0])
-        self.assertIsNone(app.collect)
+            app.events.get(timeout=5)()
+            self.assertIn('Léa Test', self.texts(app.page))
+            app.events.get(timeout=5)()
+        self.assertIsNone(app.watching)
+        self.assertTrue(any('Liste d’amis à jour' in t for t in self.texts(app.page)))
+
+    def test_sync_survives_friends_failure(self):
+        data = dict(name='A', plan='', club='', visits=[], updated='2026-12-31T10:00:00', card='V0', device='J0')
+        p = dict(label='Test', key='00' * 32, qr='active', data=data, friends=[dict(id='1', name='Léa', link='')])
+        app = BasicEasy.App(self.root, [p])
+        with patch.object(core, 'sync', AsyncMock()), patch.object(core, 'friends', AsyncMock(side_effect=OSError)):
+            app.run('sync')
+            app.events.get(timeout=5)()
+        self.assertFalse(app.busy)
+        self.assertEqual(len(p['friends']), 1)
+        self.assertTrue(any('sauf la liste d’amis' in t for t in self.texts(app.page)))
 
     def test_cancelled_account_is_not_saved(self):
         app = BasicEasy.App(self.root, [])

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#fe7000">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Basic Easy</title>
@@ -44,22 +44,20 @@
 </section>
 <section id="friend" hidden>
 <h1>Inviter un ami</h1>
-<article><h2>Mes amis</h2>
-<form id="addfriend"><label>Prénom de ton ami<input id="friendname" required maxlength="40" autocomplete="off"></label><button class="primary">Ajouter et inviter</button></form>
-<p id="friendhint"></p><div id="friends"></div></article>
-<article><h2>Mon lien d’inscription</h2>
-<div id="setup"><p>Basic-Fit te donne un lien pour inscrire tes amis. Enregistre-le une fois, il servira pour toutes tes invitations.</p>
-<ol><li>Sur ton PC : dans Basic Easy, clique sur « Mes amis », copie le lien d’inscription, puis réimporte ton lien privé ici.</li><li>Ou sur ce téléphone : ouvre Mon Basic-Fit, « S’entraîner ensemble », « Ajouter un ami à votre liste », copie le lien et colle-le ci-dessous.</li></ol>
+<article><button class="wide" id="invitenow">Inviter un ami</button><p id="friendhint"></p></article>
+<article><h2>Mes amis</h2><div id="friends"></div></article>
+<article><details id="mylink"><summary>Mon lien d’inscription</summary>
+<div id="output" hidden><p>Ton ami peut scanner ce QR pour s’inscrire. Ce n’est pas un QR d’entrée.</p><div id="inviteqr"></div>
+<div class="actions"><button id="copy">Copier le lien</button><a class="primary" id="fill" target="_blank" rel="noopener noreferrer">Remplir avec mon ami ↗</a><button id="change">Changer de lien</button></div></div>
+<div id="setup"><p>Sur ton PC, clique sur <b>Actualiser</b> dans Basic Easy, puis importe ton lien privé ici : le lien d’inscription arrive avec. Sans PC, copie-le depuis Mon Basic-Fit (Amis, Ajouter un ami, Partager le lien).</p>
 <p><a href="https://my.basic-fit.com/friends" target="_blank" rel="noopener noreferrer">Ouvrir Mon Basic-Fit ↗</a></p>
 <label>Lien d’inscription Basic-Fit<input id="invite" type="url" autocomplete="off" placeholder="https://member.basic-fit.com/friends/…"></label>
 <button class="primary" id="generate">Enregistrer mon lien</button></div>
-<div id="output" hidden><p>Ton ami peut scanner ce QR pour s’inscrire. Ce n’est pas un QR d’entrée.</p><div id="inviteqr"></div>
-<div class="actions"><button id="share">Partager le lien</button><button id="copy">Copier</button><a class="primary" id="fill" target="_blank" rel="noopener noreferrer">Remplir avec mon ami ↗</a><button id="change">Changer de lien</button></div></div>
-<p id="rules"></p></article>
-<article><h2>Comment ton ami entre</h2>
+<p id="rules"></p></details></article>
+<article><details><summary>Comment ton ami entre</summary>
 <p>Basic-Fit fournit à ton ami son QR personnel : il ne change pas tant qu’il figure dans ta liste d’amis. Au club, tu entres d’abord, puis ton ami scanne son QR dans les 15 minutes qui suivent ton passage.</p>
 <p>À partir de 16 ans ; de 16 à 18 ans, accord des parents au club. Ton ami n’a pas besoin d’abonnement.</p>
-<p><a href="https://www.basic-fit.com/fr-fr/invite-un-ami" target="_blank" rel="noopener noreferrer">Conditions en France ↗</a></p></article>
+<p><a href="https://www.basic-fit.com/fr-fr/invite-un-ami" target="_blank" rel="noopener noreferrer">Conditions en France ↗</a></p></details></article>
 </section>
 <section id="settings" hidden><h1>Mon compte</h1>
 <article><h2>Mon abonnement</h2><p id="details"></p><button id="sync" hidden>Actualiser</button>

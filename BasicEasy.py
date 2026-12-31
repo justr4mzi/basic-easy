@@ -13,9 +13,10 @@ from tkinter import messagebox, simpledialog, ttk
 from basicfit import BasicFitAuthError, BasicFitNetworkError
 import core
 
-INK, MUTE, LINE = '#1c211f', '#66706b', '#dfe3e0'
-PAPER, SIDE, PICKED = '#ffffff', '#f4f5f4', '#e4e9e6'
-GREEN, GREEN_DARK, WARN, RED = '#1b5545', '#123d32', '#a45b00', '#a5372c'
+INK, MUTE, LINE = '#1e1a17', '#6b635c', '#e8e0d8'
+PAPER, SIDE, PICKED = '#ffffff', '#fbf6f0', '#ffe3cc'
+ORANGE, ORANGE_DARK, ACCENT = '#fe7000', '#e56300', '#b04a00'  # ACCENT : orange lisible en texte
+GREEN, WARN, RED = '#1d7a46', '#8a5a00', '#a5372c'  # états seulement
 NAME = 'Basic Easy'
 
 
@@ -27,13 +28,13 @@ def label(parent, text, size=10, color=INK, bold=False, **kw):
 def button(parent, text, action, kind='plain'):
     """kind : main (action principale), plain (bordure) ou text (simple texte)."""
     bg, fg, hover, border = {
-        'main': (GREEN, 'white', GREEN_DARK, GREEN),
-        'plain': (PAPER, INK, SIDE, '#c9cfcb'),
-        'text': (parent['bg'], GREEN, PICKED, parent['bg']),
+        'main': (ORANGE, INK, ORANGE_DARK, ORANGE),
+        'plain': (PAPER, INK, SIDE, '#d8cec4'),
+        'text': (parent['bg'], ACCENT, PICKED, parent['bg']),
         'danger': (parent['bg'], RED, '#f8eae8', parent['bg'])}[kind]
     frame = tk.Frame(parent, bg=border, padx=1, pady=1)
     inner = tk.Button(frame, text=text, command=action, bg=bg, fg=fg, bd=0, padx=2 if kind in ('text', 'danger') else 12, pady=5, relief='flat',
-                      activebackground=hover, activeforeground=fg, cursor='hand2', font=('Segoe UI', 10))
+                      activebackground=hover, activeforeground=fg, cursor='hand2', font=('Segoe UI', 10, 'bold' if kind == 'main' else 'normal'))
     inner.pack(fill='both', expand=True)
     inner.bind('<Enter>', lambda e: inner.config(bg=hover))
     inner.bind('<Leave>', lambda e: inner.config(bg=bg))
@@ -48,7 +49,7 @@ class App:
         self.root, self.profiles = root, profiles
         self.current = profiles[0] if profiles else None
         self.busy = False
-        self.receive = self.browser = self.collect = None  # connexion ou page Amis en cours
+        self.receive = self.browser = self.watching = None  # connexion ou page Amis en cours
         self.events = queue.Queue()
         root.title(f'{NAME} {core.VERSION}')
         root.configure(bg=PAPER)
@@ -94,8 +95,6 @@ class App:
             address = core.take_return() if self.receive else None
             if address:
                 self.receive(address)
-            if self.collect:
-                self.collect()
         finally:  # une erreur ne doit pas figer l'interface
             self.root.after(100, self.tick)
 
@@ -103,7 +102,7 @@ class App:
         """Arrête d'attendre le retour et ferme la fenêtre privée ouverte par l'application."""
         if self.receive:
             core.unlisten()
-        browser, self.receive, self.browser, self.collect = self.browser, None, None, None
+        browser, self.receive, self.browser, self.watching = self.browser, None, None, None
         if browser and browser.poll() is None:
             browser.terminate()
 
@@ -147,7 +146,9 @@ class App:
         for panel in [self.side, self.page]:
             for widget in panel.winfo_children():
                 widget.destroy()
-        label(self.side, NAME, 13, INK, True).pack(anchor='w', padx=18, pady=(20, 18))
+        brand = tk.Frame(self.side, bg=ORANGE)
+        brand.pack(fill='x', pady=(0, 18))
+        label(brand, NAME, 14, INK, True).pack(anchor='w', padx=18, pady=16)
         button(self.side, 'Ajouter un compte', self.add, 'text').pack(side='bottom', anchor='w', padx=15, pady=12)
         if self.profiles:
             label(self.side, 'Comptes', 9, MUTE).pack(anchor='w', padx=18, pady=(0, 4))
@@ -163,7 +164,7 @@ class App:
         p = self.current
         self.line(p['label'] if p else 'Bienvenue', 20, INK, True)
         if note:
-            self.line(note, 10, GREEN, True)
+            self.line(note, 10, ACCENT, True)
         if not p:
             self.line('Ajoute ton compte Basic-Fit pour retrouver tes visites et ton QR d’entrée sur ton téléphone.')
             self.line('Tu te connectes sur le site de Basic-Fit, dans une fenêtre privée. L’application ne voit jamais ton mot de passe.')
@@ -191,6 +192,7 @@ class App:
             state = 'Indisponible', RED
         self.fact(table, 'QR d’entrée', *state)
         self.fact(table, 'Visites', str(len(d['visits'])))
+        self.fact(table, 'Amis', str(len(p.get('friends', []))) if p.get('invite') else 'Actualise pour les récupérer')
         self.fact(table, 'Dernière mise à jour', f'{when[8:10]}/{when[5:7]}/{when[:4]} à {when[11:16]}')
         if state[0] != 'Prêt':
             self.line('Le portique peut refuser ton QR. Actualise pour réessayer l’activation.', 10, state[1])
@@ -203,7 +205,7 @@ class App:
         url = core.link(p)
         share = self.row(4)
         field = tk.Entry(share, font=('Segoe UI', 10), relief='flat', readonlybackground=SIDE, fg=MUTE,
-                         highlightthickness=1, highlightbackground=LINE, highlightcolor=GREEN)
+                         highlightthickness=1, highlightbackground=LINE, highlightcolor=ORANGE)
         field.insert(0, url)
         field.configure(state='readonly')
 
@@ -243,11 +245,11 @@ class App:
         label(self.page, text, size, color, bold, wraplength=int(540 * self.scale)).pack(anchor='w', pady=3)
 
     def wait(self, text):
-        self.line(text, 11, GREEN, True)
+        self.line(text, 11, ACCENT, True)
         style = ttk.Style(self.root)
         style.theme_use('clam')
-        style.configure('Wait.Horizontal.TProgressbar', background=GREEN, troughcolor=PICKED, borderwidth=0,
-                        lightcolor=GREEN, darkcolor=GREEN, bordercolor=PICKED, thickness=4)
+        style.configure('Wait.Horizontal.TProgressbar', background=ORANGE, troughcolor=PICKED, borderwidth=0,
+                        lightcolor=ORANGE, darkcolor=ORANGE, bordercolor=PICKED, thickness=4)
         holder = tk.Frame(self.page, bg=PICKED, height=4)
         holder.pack(fill='x', pady=(6, 18))
         holder.pack_propagate(False)
@@ -257,7 +259,7 @@ class App:
 
     def enable(self):
         if messagebox.askyesno('Synchronisation facultative',
-            'Envoyer le prénom, la formule, le club, le numéro de carte, l’identifiant d’appareil (qui sert à créer ton QR), ton lien d’inscription d’amis et les visites, chiffrés, à un Gist GitHub non répertorié ? '
+            'Envoyer le prénom, la formule, le club, le numéro de carte, l’identifiant d’appareil (qui sert à créer ton QR), ton lien d’inscription, la liste de tes amis (nom et lien de leur QR) et les visites, chiffrés, à un Gist GitHub non répertorié ? '
             'Le Gist reste accessible par son adresse. La clé de lecture est dans le lien privé. '
             'Les identifiants de connexion restent sur ce PC. GitHub CLI doit être connecté.'):
             self.run('publish')
@@ -290,7 +292,7 @@ class App:
             self.line('Rien ne se passe ?', 11, INK, True)
         self.line('Copie l’adresse affichée par le navigateur après la connexion et colle-la ici. Elle commence par '+core.REDIRECT_URI+'. Ne la partage jamais.')
         box = tk.Entry(self.page, show='•', font=('Segoe UI', 11), relief='flat', bg=SIDE,
-                       highlightthickness=1, highlightbackground=LINE, highlightcolor=GREEN)
+                       highlightthickness=1, highlightbackground=LINE, highlightcolor=ORANGE)
         box.pack(fill='x', ipady=6, pady=8)
 
         def finish(address=None):
@@ -334,67 +336,62 @@ class App:
         threading.Thread(target=open_window, daemon=True).start()
 
     def friends(self):
-        """Ouvre la page Amis officielle et enregistre le lien d'inscription dès qu'il est copié."""
+        """Ouvre la page Amis officielle et suit la liste tant que la fenêtre reste ouverte."""
         if self.busy:
             return
         self.show()
-        for w in self.page.winfo_children():
-            w.destroy()
-        p = self.current
-        self.line('Mes amis', 20, INK, True)
-        self.line('Mon Basic-Fit s’ouvre dans une fenêtre privée, avec ta session. Tu peux y voir et gérer ta liste d’amis.', 11)
-        self.line('Pour inviter depuis ton téléphone, choisis « Ajouter un ami à votre liste », puis copie le lien d’inscription. '
-                  'Il est enregistré ici automatiquement.', 11)
-        self.wait('En attente du lien d’inscription')
-        if p.get('invite'):
-            self.line('Un lien est déjà enregistré. En copier un nouveau le remplace.')
-        button(self.page, 'Fermer', self.show).pack(anchor='w', pady=8)
-        self.fit_page()
-        before = self.clipboard()
+        p, token = self.current, object()
+        before = p.get('invite'), p.get('friends')
 
-        def collect():
-            text = self.clipboard()
-            if text == before or not core.set_invite(p, text):
+        def draw():
+            if self.watching is not token:
                 return
-            self.save()
-            self.show('Lien d’inscription enregistré.' if p.get('gist')
-                      else 'Lien d’inscription enregistré. Recopie le lien ci-dessous sur ton téléphone.')
-            self.root.lift()
-            self.root.focus_force()
-            if p.get('gist'):
+            for w in self.page.winfo_children():
+                w.destroy()
+            self.line('Mes amis', 20, INK, True)
+            self.line('La page Amis de Basic-Fit s’ouvre dans une fenêtre privée, avec ta session. '
+                      'Ajoute ou supprime un ami là-bas : la liste ci-dessous suit toute seule.', 11)
+            table = tk.Frame(self.page, bg=PAPER)
+            table.pack(fill='x', pady=10)
+            for f in p.get('friends', []):
+                self.fact(table, f['name'], 'QR prêt à envoyer' if f.get('link') else 'Inscrit')
+            if not p.get('friends'):
+                self.line('Aucun ami inscrit pour l’instant.')
+            self.wait('Synchronisé avec Basic-Fit' if p.get('invite') else 'Lecture de ta liste')
+            button(self.page, 'Terminer', finish, 'main').pack(anchor='w', pady=8)
+            self.fit_page()
+
+        def finish(note=''):
+            if self.watching is not token:
+                return
+            changed = before != (p.get('invite'), p.get('friends'))
+            self.show(note or ('Liste d’amis à jour.' + ('' if p.get('gist') else ' Recopie le lien ci-dessous sur ton téléphone.') if changed else ''))
+            if changed and p.get('gist'):
                 self.run('publish')
-        self.collect = collect
+
+        self.watching = token
+        draw()
 
         def opened(process):
             def keep():
-                if self.collect is collect:
+                if self.watching is token:
                     self.browser = process
                 else:
                     process.terminate()
             self.events.put(keep)
 
-        def failed(text):
-            if self.collect is collect:
-                self.show(text)
-
         def work():
+            note = ''
             try:
-                url = asyncio.run(asyncio.wait_for(core.friends_url(p, self.save), timeout=40))
-                if self.collect is collect:
-                    core.private_browser(url, opened, secret=True)
+                asyncio.run(core.friends(p, self.save, opened, stay=True, changed=lambda: self.events.put(draw)))
             except BasicFitAuthError:
-                self.events.put(lambda: failed('Session expirée. Utilise « Se reconnecter », puis réessaie.'))
+                note = 'Session expirée. Utilise « Se reconnecter », puis réessaie.'
             except OSError:
-                self.events.put(lambda: failed('Ouverture impossible. Vérifie ta connexion et qu’Edge ou Chrome est installé.'))
+                note = 'Ouverture impossible. Vérifie ta connexion et qu’Edge ou Chrome est installé.'
             except Exception:
-                self.events.put(lambda: failed('Page Amis indisponible. Réessaie plus tard.'))
+                note = 'Page Amis indisponible. Réessaie plus tard.'
+            self.events.put(lambda: finish(note))
         threading.Thread(target=work, daemon=True).start()
-
-    def clipboard(self):
-        try:
-            return self.root.clipboard_get()
-        except tk.TclError:
-            return ''
 
     def run(self, action, grant=None):
         if self.busy:
@@ -406,12 +403,20 @@ class App:
             w.destroy()
         self.line(p['label'], 20, INK, True)
         self.wait('Mise à jour en cours')
+        if action == 'sync':
+            self.line('Une fenêtre privée s’ouvre puis se referme toute seule pour récupérer ta liste d’amis. Laisse-la faire.')
 
         def work():
             result = 'Mise à jour terminée.'
             try:
                 if action == 'sync':
                     asyncio.run(asyncio.wait_for(core.sync(p, self.save, grant), timeout=80))
+                    try:
+                        found = asyncio.run(asyncio.wait_for(core.friends(p, self.save), timeout=70))
+                    except Exception:
+                        found = False
+                    if not found:  # la liste précédente est conservée
+                        result = 'Mise à jour terminée, sauf la liste d’amis. Réessaie avec « Actualiser ».'
                 if action == 'renew':
                     asyncio.run(asyncio.wait_for(core.renew(p, self.save), timeout=80))
                 if action == 'revoke':

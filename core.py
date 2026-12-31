@@ -2,7 +2,6 @@
 import asyncio
 import base64
 import gzip
-import html
 import json
 import os
 import re
@@ -16,7 +15,7 @@ import uuid
 import winreg
 from datetime import datetime, date
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 import aiohttp
 import win32crypt
@@ -29,10 +28,11 @@ SITE = 'https://justr4mzi.github.io/basic-easy/'
 ROOT = Path(os.environ['LOCALAPPDATA']) / 'BasicEasy'
 OLD_ROOT = Path(os.environ['LOCALAPPDATA']) / 'FitCarnet'
 FILE = ROOT / 'profils.dat'
-VERSION = '0.4.0'
+VERSION = '0.5.0'
 
 DEVICE_RE = re.compile(r'J[0-9a-f]{36}')
-INVITE_RE = re.compile(r'https://member\.basic-fit\.com/friends/[\w./?=&%-]{1,300}')
+FRIENDS_SITE = 'https://member.basic-fit.com'
+INVITE_RE = re.compile(r'https://member\.basic-fit\.com/friends/[^\s"<>\\]{1,600}')
 SECURE_RE = re.compile(r'X[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}')
 
 
@@ -145,29 +145,28 @@ def take_return():
         return None
 
 
-def private_browser(url, opened=lambda process: None, secret=False):
-    """secret : l'adresse passe par une page locale, pour ne pas figurer dans la liste des processus."""
-    choices = [('Microsoft/Edge/Application/msedge.exe', '--inprivate'),
-               ('Google/Chrome/Application/chrome.exe', '--incognito')]
-    for path, flag in choices:
+def find_browser():
+    for path, flag in (('Microsoft/Edge/Application/msedge.exe', '--inprivate'),
+                       ('Google/Chrome/Application/chrome.exe', '--incognito')):
         for root in ('ProgramFiles(x86)', 'ProgramFiles', 'LOCALAPPDATA'):
             exe = Path(os.environ.get(root, '')) / path
             if exe.is_absolute() and exe.is_file():
-                with tempfile.TemporaryDirectory(prefix='BasicEasy-', ignore_cleanup_errors=True) as tmp:
-                    if secret:
-                        page = Path(tmp) / 'ouvrir.html'
-                        page.write_text('<meta charset="utf-8"><meta name="referrer" content="no-referrer">'
-                                        f'<meta http-equiv="refresh" content="0;url={html.escape(url)}">Ouverture de Mon Basic-Fit…',
-                                        encoding='utf-8')
-                        url = page.as_uri()
-                    process = subprocess.Popen([str(exe), flag, '--user-data-dir='+tmp, '--no-first-run',
-                                                '--no-default-browser-check', '--disable-sync', '--new-window', url],
-                                               creationflags=subprocess.CREATE_NO_WINDOW)
-                    opened(process)
-                    process.wait()
-                    time.sleep(1)  # laisse le navigateur libérer ses fichiers
-                return
+                return str(exe), flag
     raise FileNotFoundError('Navigateur')
+
+
+def start_browser(folder, *args):
+    exe, flag = find_browser()
+    return subprocess.Popen([exe, flag, '--user-data-dir='+folder, '--no-first-run', '--no-default-browser-check',
+                             '--disable-sync', '--new-window', *args], creationflags=subprocess.CREATE_NO_WINDOW)
+
+
+def private_browser(url, opened=lambda process: None):
+    with tempfile.TemporaryDirectory(prefix='BasicEasy-', ignore_cleanup_errors=True) as tmp:
+        process = start_browser(tmp, url)
+        opened(process)
+        process.wait()
+        time.sleep(1)  # laisse le navigateur libérer ses fichiers
 
 
 def redirect_code(value, challenge):
@@ -261,7 +260,7 @@ async def sync(profile, persist, grant=None, force=False):
         profile['data'] = dict(name=(member.name or '').split(' ')[0][:50],
                                plan=str(member.membership_type or ''), club=str(member.home_club or ''),
                                card=str(member.card_number or ''), device=profile['device'],
-                               invite=profile.get('invite', ''),
+                               invite=profile.get('invite', ''), friends=profile.get('friends', []),
                                since=iso_day(member.member_since), updated=datetime.now().astimezone().isoformat(),
                                visits=sorted(items, reverse=True))
         persist()
@@ -280,12 +279,150 @@ async def friends_url(profile, persist):
     return PORTAL_URL + '/sso?' + urlencode({'token': token, 'returl': '/friends?app=true'})
 
 
-def set_invite(profile, text):
-    """Enregistre le lien d'inscription s'il en est un ; renvoie False sinon."""
-    if not INVITE_RE.fullmatch(text.strip()):
-        return False
-    profile['invite'] = profile['data']['invite'] = text.strip()
-    return True
+def read_friends(page):
+    """Extrait la liste d'amis des données intégrées à la page Amis ; None si elles sont introuvables."""
+    parts = []
+    for raw in re.findall(r'self\.__next_f\.push\((\[1,.*?\])\)</script>', page, re.S):
+        try:
+            parts.append(str(json.loads(raw)[1]))
+        except ValueError:
+            pass
+    text = ''.join(parts)
+    start = text.find('"initialFriends":')
+    if start < 0:
+        return None
+    try:
+        rows = json.JSONDecoder().raw_decode(text, start + len('"initialFriends":'))[0]
+    except ValueError:
+        return None
+    if not isinstance(rows, list):
+        return None
+    return [{'id': str(row['id'])[:80], 'name': row['name'].strip().title()[:60]} for row in rows[:50]
+            if isinstance(row, dict) and row.get('id') and isinstance(row.get('name'), str)]
+
+
+class Page:
+    """Lit la page Amis dans la fenêtre privée que Basic Easy vient d'ouvrir."""
+
+    def __init__(self, socket):
+        self.socket, self.count, self.waiting, self.frames = socket, 0, {}, {}
+        self.reader = asyncio.create_task(self.read())
+
+    async def read(self):
+        try:
+            async for message in self.socket:
+                data = json.loads(message.data)
+                method, params = data.get('method'), data.get('params', {})
+                if 'id' in data:
+                    future = self.waiting.pop(data['id'], None)
+                    if future and not future.done():
+                        future.set_result(data.get('result', {}))
+                elif method == 'Runtime.executionContextCreated':
+                    if params['context'].get('auxData', {}).get('isDefault'):
+                        self.frames[params['context']['id']] = params['context']['origin']
+                elif method == 'Runtime.executionContextDestroyed':
+                    self.frames.pop(params.get('executionContextId'), None)
+                elif method == 'Runtime.executionContextsCleared':
+                    self.frames.clear()
+        finally:  # fenêtre fermée : personne ne doit attendre une réponse
+            for future in self.waiting.values():
+                if not future.done():
+                    future.set_exception(ConnectionError('Fenêtre fermée'))
+
+    async def call(self, method, **params):
+        if self.reader.done():
+            raise ConnectionError('Fenêtre fermée')
+        self.count += 1
+        future = self.waiting[self.count] = asyncio.get_running_loop().create_future()
+        await self.socket.send_json({'id': self.count, 'method': method, 'params': params})
+        return await asyncio.wait_for(future, 20)
+
+    async def fetch(self, path=None):
+        """Demande une adresse depuis la page Amis elle-même ; None si elle n'est pas prête ou refuse."""
+        frame = next((i for i, origin in self.frames.items() if origin == FRIENDS_SITE), None)
+        if frame is None:
+            return None
+        target = json.dumps(path) if path else 'location.href'
+        answer = await self.call('Runtime.evaluate', contextId=frame, awaitPromise=True, returnByValue=True,
+                                 expression=f'fetch({target}).then(r=>r.ok?r.text():null).catch(()=>null)')
+        return answer.get('result', {}).get('value')
+
+    async def link(self, path):
+        try:
+            url = json.loads(await self.fetch(path) or '{}').get('url') or ''
+        except (ValueError, AttributeError):
+            return ''
+        return url if INVITE_RE.fullmatch(str(url)) else ''
+
+
+async def debug_page(session, process, folder):
+    """Adresse de pilotage de la fenêtre ouverte (locale à ce PC, port tiré au hasard)."""
+    file = Path(folder) / 'DevToolsActivePort'
+    for _ in range(150):
+        if process.poll() is not None:
+            break
+        try:
+            port = int(file.read_text().split()[0])
+            async with session.get(f'http://127.0.0.1:{port}/json') as resp:
+                for target in await resp.json(content_type=None):
+                    if target.get('type') == 'page':
+                        return target['webSocketDebuggerUrl']
+        except (OSError, ValueError, IndexError, aiohttp.ClientError):
+            pass
+        await asyncio.sleep(.1)
+    raise ConnectionError('Fenêtre indisponible')
+
+
+async def friends(profile, persist, opened=lambda process: None, stay=False, changed=lambda: None):
+    """Récupère le lien d'inscription et la liste d'amis sur la page officielle.
+
+    stay : la fenêtre reste ouverte pour gérer ses amis, et la liste est relue jusqu'à sa fermeture.
+    """
+    url = await friends_url(profile, persist)
+    with tempfile.TemporaryDirectory(prefix='BasicEasy-', ignore_cleanup_errors=True) as tmp:
+        process = start_browser(tmp, '--remote-debugging-port=0', '--window-size=520,760',
+                                *([] if stay else ['--start-minimized']), 'about:blank')
+        found = False
+        try:
+            opened(process)
+            async with aiohttp.ClientSession() as session:
+                async with session.ws_connect(await debug_page(session, process, tmp), max_msg_size=0) as socket:
+                    page = Page(socket)
+                    await page.call('Runtime.enable')
+                    await page.call('Page.navigate', url=url)
+                    limit = time.monotonic() + 35
+                    while True:
+                        rows = read_friends(await page.fetch() or '')
+                        if rows is not None:
+                            await store_friends(profile, persist, page, rows, changed, first=not found)
+                            found = True
+                            if not stay:
+                                break
+                        elif not found and not stay and time.monotonic() > limit:
+                            break
+                        await asyncio.sleep(8 if found else .7)
+        except (ConnectionError, aiohttp.ClientError):
+            pass  # fenêtre fermée : on garde ce qui a été lu
+        finally:
+            if process.poll() is None:
+                process.terminate()
+            await asyncio.sleep(1)  # laisse le navigateur libérer ses fichiers
+    return found
+
+
+async def store_friends(profile, persist, page, rows, changed, first):
+    invite = profile.get('invite', '')
+    if first or not invite:
+        invite = await page.link('/friends/api/manage/link/member') or invite
+    known = {f['id']: f.get('link') for f in profile.get('friends', [])}
+    for row in rows:
+        row['link'] = known.get(row['id']) or await page.link(f"/friends/api/manage/friends/{quote(row['id'], safe='')}/link")
+    if (invite, rows) == (profile.get('invite', ''), profile.get('friends')):
+        return
+    profile.update(invite=invite, friends=rows)
+    profile['data'].update(invite=invite, friends=rows)
+    persist()
+    changed()
 
 
 async def renew(profile, persist):

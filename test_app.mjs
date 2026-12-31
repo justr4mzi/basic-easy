@@ -87,28 +87,28 @@ test('la page s’ouvre sur le QR, renouvelé toutes les 5 secondes',async()=>{
   assert.match(p.ids.qrbox.innerHTML,/^<svg/);assert.equal(p.ids.qrimport.hidden,true);assert.equal(p.box.every,5000);
   await open(p,profile('V2'));assert.equal(p.ids.qr.hidden,false);
 });
-test('ajouter et inviter un ami',async()=>{
-  const p=page(),url='https://member.basic-fit.com/friends/fr-FR/register/ABCD1234',sent=[];
-  p.run('navigator').share=async m=>{sent.push(m)};
-  await open(p,profile('V1'));assert.equal(p.ids.addfriend.hidden,true);
+test('inviter un ami et suivre la liste officielle',async()=>{
+  const site='https://member.basic-fit.com/friends/fr-FR/',url=site+'register/ABCD1234',sent=[];
+  const p=page();p.run('navigator').share=async m=>{sent.push(m)};
+  await open(p,profile('V1'));p.ids.invitenow.onclick();assert.equal(p.ids.mylink.open,true);assert.equal(sent.length,0);
+  await open(p,{...profile('V1'),invite:url,friends:[{id:'1',name:'Léa Test',link:site+'visit/XYZ'},{id:'2',name:'Max',link:'javascript:alert(1)'},null]});
+  assert.equal(p.ids.output.hidden,false);assert.match(p.ids.inviteqr.innerHTML,/^<svg/);
+  p.ids.invitenow.onclick();await wait();assert.equal(sent[0].url,url);
+  const [lea,max]=p.ids.friends.children,buttons=e=>e.children[1].children;
+  assert.equal(p.ids.friends.children.length,2);assert.equal(buttons(lea).length,2);assert.equal(buttons(max).length,1);
+  buttons(lea)[0].onclick();await wait();assert.equal(sent[1].url,site+'visit/XYZ');assert.match(sent[1].text,/Léa Test.*avant \d\d:\d\d/);
+  buttons(max)[0].onclick();await wait();assert.equal(sent[2].url,undefined);
+  await open(p,profile('V2'));assert.equal(p.ids.friends.children.length,1);assert.equal(p.ids.output.hidden,true);
+  await open(p,{...profile('V2'),invite:'javascript:alert(1)'});assert.equal(p.ids.output.hidden,true);
+});
+test('le lien d’inscription collé à la main est vérifié et gardé',async()=>{
+  const p=page(),url='https://member.basic-fit.com/friends/fr-FR/register/ABCD1234';
   for(const bad of ['https://login.basic-fit.com/x','https://my.basic-fit.com/sso?token=x','https://basic-fit.com.exemple.fr/friends/x','http://member.basic-fit.com/friends/x']){
     p.ids.invite.value=bad;p.ids.generate.onclick();assert.equal(p.ids.output.hidden,true,bad);
   }
   p.ids.invite.value=url;p.ids.generate.onclick();
-  assert.equal(p.ids.addfriend.hidden,false);assert.match(p.ids.inviteqr.innerHTML,/^<svg/);
-  p.ids.friendname.value=' Léa ';p.ids.addfriend.onsubmit({preventDefault(){}});await wait();
-  assert.equal(sent[0].url,url);assert.match(sent[0].text,/Léa/);
-  const again=page({stored:p.data.get('basiceasy.v1')});
-  assert.equal(again.ids.friends.children.length,1);assert.equal(again.ids.output.hidden,false);
-  await open(p,profile('V2'));assert.equal(p.ids.friends.children.length,0);assert.equal(p.ids.output.hidden,true);
-  await open(p,{...profile('V2'),invite:url});assert.equal(p.ids.output.hidden,false);
-  await open(p,{...profile('V2'),invite:'javascript:alert(1)'});assert.equal(p.ids.output.hidden,true);
-});
-test('les amis ajoutés avant l’import sont gardés',async()=>{
-  const p=page();p.ids.invite.value='https://member.basic-fit.com/friends/fr-FR/register/ABCD1234';p.ids.generate.onclick();
-  p.ids.friendname.value='Léa';p.ids.addfriend.onsubmit({preventDefault(){}});await wait();
-  await open(p,profile('V1'));
-  assert.equal(p.ids.friends.children.length,1);assert.equal(p.ids.output.hidden,false);
+  await open(p,profile('V1'));assert.equal(p.ids.output.hidden,false);
+  assert.equal(page({stored:p.data.get('basiceasy.v1')}).ids.output.hidden,false);
 });
 test('QR au format GM2',async()=>{
   const p=page();p.run('Date.now=()=>1762457896000;qrGuid="QVV"');

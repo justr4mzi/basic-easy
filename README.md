@@ -19,10 +19,10 @@
 |---|---|
 | **QR d'entrée** | Calculé sur le téléphone, renouvelé toutes les 5 secondes, en plein écran, avec l'écran maintenu allumé |
 | **Aperçu** | Nombre de visites, graphique des 7 derniers jours et dernières entrées |
-| **Plusieurs comptes** | Un profil par compte sur le PC ; les listes d'amis restent séparées sur le téléphone |
+| **Plusieurs comptes** | Un profil par compte sur le PC ; chaque compte garde sa propre liste d'amis |
 | **Lien privé** | Transfère ton carnet chiffré du PC au téléphone |
 | **Synchronisation** | Facultative, par un Gist GitHub chiffré : le lien reste le même après chaque mise à jour |
-| **Mes amis** | Ajoute un ami par son prénom et envoie-lui l'invitation officielle, par message ou par QR |
+| **Mes amis** | Ton lien d'inscription et ta liste d'amis Basic-Fit sont récupérés tout seuls ; tu invites et tu renvoies leur QR depuis le téléphone |
 | **Hors ligne** | Une fois installée, la page fonctionne avec les dernières données importées |
 
 ## Démarrage
@@ -60,12 +60,12 @@ Basic-Fit limite le nombre de changements d'appareil : n'utilise **Renouveler l'
 
 ## Inviter un ami
 
-1. Sur le PC, clique sur **Mes amis** : Mon Basic-Fit s'ouvre avec ta session. Choisis **Ajouter un ami à votre liste** et copie le lien d'inscription ; Basic Easy l'enregistre.
-2. Copie de nouveau ton lien privé et ouvre-le sur ton téléphone. Avec la synchronisation GitHub, il suffit d'actualiser la page.
-3. Dans l'onglet **Inviter**, écris le prénom de ton ami et touche **Ajouter et inviter**.
-4. Ton ami s'inscrit sur le site de Basic-Fit et reçoit son propre QR. Il le scanne dans les 15 minutes après ton passage ; **On y va** prépare le message pour le prévenir.
+1. Sur le PC, connecte-toi ou clique sur **Actualiser** : une fenêtre privée s'ouvre et se referme toute seule, le temps de lire ton lien d'inscription et ta liste d'amis sur la page officielle.
+2. Importe ton lien privé sur ton téléphone. Avec **Garder le même lien avec GitHub**, tu ne le fais qu'une fois.
+3. Dans l'onglet **Inviter**, touche **Inviter un ami** et envoie le lien. Ton ami s'inscrit sur le site de Basic-Fit et reçoit son QR.
+4. Après une nouvelle actualisation sur le PC, il apparaît dans **Mes amis**. **On y va** lui envoie son QR avec l'heure limite : il doit le scanner dans les 15 minutes après ton passage.
 
-Sans PC, tu peux aussi coller le lien d'inscription directement dans l'onglet **Inviter**. La liste du téléphone est un pense-bête : la liste officielle reste celle de Mon Basic-Fit.
+Sur le PC, **Mes amis** ouvre la page officielle pour ajouter ou supprimer un ami. Sans PC, tu peux coller le lien d'inscription à la main dans l'onglet **Inviter**.
 
 Ultimate : un ami à chaque séance. Premium : un ami par semaine, ou à chaque séance si tu t'es inscrit avant le 17 décembre 2024. À partir de 16 ans, avec l'accord des parents au club jusqu'à 18 ans. Vérifie les conditions de ton contrat.
 
@@ -74,7 +74,7 @@ Ultimate : un ami à chaque séance. Premium : un ami par semaine, ou à chaque 
 - **Mot de passe** : saisi uniquement sur le site de Basic-Fit, jamais dans l'application.
 - **Retour de connexion** : pendant la connexion seulement, Windows associe l'adresse `com.basicfit.trainingapp:` à Basic Easy. L'association est retirée juste après.
 - **Sur le PC** : les jetons de connexion et les profils sont chiffrés avec ton compte Windows (DPAPI), dans `%LOCALAPPDATA%\BasicEasy`.
-- **Dans le lien** : prénom, formule, club, date d'abonnement, numéro de carte, identifiant d'appareil, lien d'inscription d'amis et visites, chiffrés en AES-GCM. Aucun jeton de connexion.
+- **Dans le lien** : prénom, formule, club, date d'abonnement, numéro de carte, identifiant d'appareil, lien d'inscription, liste d'amis (nom et lien de leur QR) et visites, chiffrés en AES-GCM. Aucun jeton de connexion.
 - **La clé** se trouve après le `#` du lien : le navigateur ne l'envoie pas au serveur.
 - **Sur le téléphone** : les données restent dans le stockage du navigateur. **Effacer sur cet appareil** les supprime, sans révoquer les liens déjà envoyés.
 - **Couper le lien synchronisé** supprime le Gist. Une copie déjà téléchargée reste lisible et son QR utilisable ; **Renouveler l'accès QR** sert à le bloquer.
