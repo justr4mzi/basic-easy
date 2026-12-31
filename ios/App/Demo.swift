@@ -10,11 +10,12 @@ enum Demo {
         let folder = FileManager.default.temporaryDirectory.appending(path: "essai-" + UUID().uuidString)
         let vault = Vault(folder: folder, service: "basiceasy.essai")
         var list: [Account] = []
-        for (i, name) in (ProcessInfo.processInfo.arguments.contains("-vide") ? [] : ["Camille", "Sacha"]).enumerated() {
+        let names: [String] = ProcessInfo.processInfo.arguments.contains("-vide") ? [] : ["Camille", "Sacha"]
+        for (i, name) in names.enumerated() {
             var a = Account(label: name, member: "M\(i)")
             a.pass = Pass(name: name, plan: i == 0 ? "Ultimate" : "Premium", club: "Basic-Fit Lyon Rue Garibaldi", card: "V00482\(i)", device: "J" + String(repeating: "a", count: 36),
                           since: "2024-01-01", updated: Day.now(), visits: visits(i))
-            a.qr = i == 0 ? .active : .lost
+            a.qr = i == 0 ? QRState.active : QRState.lost
             a.added = Calendar.current.date(byAdding: .day, value: i == 0 ? -9 : -26, to: Date())!
             a.invite = "https://member.basic-fit.com/friends/essai"
             a.friends = [Friend(id: "1", name: "Léa Fontaine", link: "https://member.basic-fit.com/friends/v/1"), Friend(id: "2", name: "Max Durand")]
