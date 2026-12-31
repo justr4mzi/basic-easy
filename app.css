@@ -18,4 +18,9 @@ input,select{width:100%;display:block;background:#f6f7f4;padding:12px;border:1px
 label{font-size:14px;font-weight:600;display:block;margin-top:14px}dialog{margin:auto;width:min(92%,460px);color:inherit}dialog::backdrop{background:#0b211f99}
 #output{text-align:center}#qr svg{display:block;max-width:100%;height:auto;margin:15px auto}footer{text-align:center;padding:32px 0 calc(32px + env(safe-area-inset-bottom));font-size:13px}
 #status{background:#e2f5c9;position:sticky;top:10px;z-index:2;padding:14px;font-size:15px;box-shadow:0 2px 12px #16302b15}
+/* Plein écran : la classe fs suffit, même sans l'API Fullscreen (iPhone). */
+#qrstop,.fs #qrfs{display:none}.fs #qrstop{display:inline-block}.fs #qrtools{justify-content:center}
+.fs header,.fs nav,.fs footer,.fs #qr>h1,.fs #qr article~article,.fs #qr .tag,.fs #qr h2{display:none}
+body.fs{background:white}.fs #qr{background:white;min-height:100vh;display:flex;align-items:center;justify-content:center}
+.fs #qr article{border:0;margin:0;width:100%;text-align:center}.fs #qrbox svg{width:min(92vw,calc(100vh - 170px));margin:0 auto}
 [hidden]{display:none!important}

@@ -1,8 +1,35 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const base=new URL('./',location.href).href, store='basiceasy.v1';
-const empty=()=>({manual:[],profile:null,source:null});
-let state=JSON.parse(localStorage.getItem(store)||'null')||empty(),limit=30,timer,serial=0;
+// manual : ajouts du compte affiché ; others : ajouts des autres comptes, par numéro de carte.
+const empty=()=>({manual:[],others:{},profile:null,source:null});
+const isVisit=v=>Array.isArray(v)&&v.length===3&&v.every(s=>typeof s==='string')&&/^\d{4}-\d\d-\d\d$/.test(v[0]);
+const isObject=o=>!!o&&typeof o==='object'&&!Array.isArray(o);
+const isProfile=p=>isObject(p)&&!!p.updated&&Array.isArray(p.visits)&&p.visits.every(isVisit);
+let startNotice='';
+// Un stockage illisible ne doit jamais bloquer la page : on garde ce qui est valable
+// et on met l'original de côté.
+function read(){
+  let raw=null;
+  try{
+    raw=localStorage.getItem(store);
+    if(raw===null)return empty();
+    const s=JSON.parse(raw);
+    if(!isObject(s))throw Error();
+    const clean=empty();
+    if(Array.isArray(s.manual))clean.manual=s.manual.filter(isVisit);
+    if(isProfile(s.profile))clean.profile=s.profile;
+    if(clean.profile&&typeof s.source==='string')clean.source=s.source;
+    if(isObject(s.others))for(const [card,list] of Object.entries(s.others))
+      if(Array.isArray(list))clean.others[card]=list.filter(isVisit);
+    return clean;
+  }catch{
+    startNotice='Données locales illisibles : réimporte ton lien privé.';
+    try{if(raw)localStorage.setItem(store+'.illisible',raw)}catch{}
+    return empty();
+  }
+}
+let state=read(),limit=30,timer,serial=0,shownDay='';
 const pad=n=>String(n).padStart(2,'0');
 const day=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const fmt=(d,opts={dateStyle:'medium'})=>new Date(d+'T12:00:00').toLocaleDateString('fr-FR',opts);
@@ -11,8 +38,8 @@ function notice(text){
   timer=setTimeout(()=>$('status').hidden=true,7500);
 }
 function save(){
-  try{localStorage.setItem(store,JSON.stringify(state))}
-  catch{notice('Stockage indisponible : les modifications ne seront pas conservées.')}
+  try{localStorage.setItem(store,JSON.stringify(state));return true}
+  catch{notice('Stockage indisponible : les modifications ne seront pas conservées.');return false}
 }
 function tab(id){
   for(const s of document.querySelectorAll('section'))s.hidden=s.id!==id;
@@ -55,6 +82,7 @@ function historyList(){
 }
 function render(){
   const p=state.profile,visits=rows(),now=new Date(),today=day(now);
+  shownDay=today;
   $('start').hidden=!!p;
   $('plan').textContent=p?.plan||'Mon carnet';
   $('hello').textContent=p?.name?'Bonjour '+p.name:'Mes entraînements';
@@ -95,6 +123,13 @@ $('form').onsubmit=e=>{
   $('search').value=$('period').value='';save();render();
 };
 const decode=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
+function switchManual(p){
+  const before=state.profile?.card,after=p.card;
+  if(!before||!after||before===after)return;
+  if(state.manual.length)state.others[before]=state.manual;
+  state.manual=Object.hasOwn(state.others,after)?state.others[after]:[];
+  delete state.others[after];
+}
 async function load(fragment,refresh=false){
   const id=++serial;
   try{
@@ -113,13 +148,17 @@ async function load(fragment,refresh=false){
     const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},k,bytes.slice(12));
     const stream=new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'));
     const p=await new Response(stream).json();
-    if(!Array.isArray(p.visits)||!p.updated||!p.visits.every(v=>Array.isArray(v)&&v.length===3&&v.every(s=>typeof s==='string')&&/^\d{4}-\d\d-\d\d$/.test(v[0])))throw Error();
+    if(!isProfile(p))throw Error();
     if(serial!==id)return;
     if(!refresh&&state.profile&&fragment!==state.source&&!confirm('Remplacer les données importées sur cet appareil ?'))return;
-    state.profile=p;state.source=mode==='g'?fragment:null;qrGuid='';save();render();
+    switchManual(p);state.profile=p;state.source=mode==='g'?fragment:null;qrGuid='';
+    const saved=save();render();
     if(!refresh)tab('home');
-    notice('Carnet mis à jour · '+p.visits.length+' visites importées.');
+    if(saved)notice('Carnet mis à jour · '+p.visits.length+' visites importées.');
+    else notice('Carnet affiché, mais non enregistré : stockage plein ou bloqué. Garde ton lien privé.');
   }catch{
+    // Le lien a déjà quitté la barre d'adresse : on le remet dans Compte pour réessayer.
+    if(serial===id&&!refresh)$('private').value=base+'#'+fragment;
     if(serial===id)notice(refresh?'Actualisation impossible. La dernière copie reste disponible.':'Import impossible. Vérifie le lien complet, ta connexion et la version de ton navigateur.');
   }
 }
@@ -137,7 +176,7 @@ $('load').onclick=()=>{
 $('sync').onclick=()=>load(state.source,true);
 $('clean').onclick=()=>{
   if(confirm('Supprimer le profil, le lien et toutes les visites de ce navigateur ?')){
-    serial++;localStorage.removeItem(store);location.replace(base);
+    serial++;localStorage.removeItem(store);localStorage.removeItem(store+'.illisible');location.replace(base);
   }
 };
 let invite='';
@@ -186,14 +225,20 @@ async function drawQr(){
   try{
     const payload=await gm2(p);
     const code=qrcode(0,'M');code.addData(payload);code.make();
-    box.innerHTML=code.createSvgTag({cellSize:5,margin:2,scalable:true});
+    box.innerHTML=code.createSvgTag({cellSize:5,margin:20,scalable:true});
     meta.textContent='Carte '+p.card+' · nouveau code toutes les 5 secondes';
   }catch{
     box.replaceChildren(el('p','QR indisponible sur cet appareil. Réessaie après un rechargement de la page.'));
   }
 }
 async function wake(){
-  try{if(navigator.wakeLock&&!qrWake)qrWake=await navigator.wakeLock.request('screen')}catch{qrWake=null}
+  if(!navigator.wakeLock||(qrWake&&!qrWake.released))return;
+  try{
+    // Le navigateur libère le verrou quand la page passe en arrière-plan.
+    const lock=await navigator.wakeLock.request('screen');
+    if($('qr').hidden||(qrWake&&!qrWake.released))lock.release();
+    else qrWake=lock;
+  }catch{}
 }
 function sleep(){
   try{qrWake&&qrWake.release()}catch{}
@@ -202,20 +247,35 @@ function sleep(){
 function qrWatch(on){
   clearInterval(qrTimer);qrTimer=0;
   if(on){drawQr();qrTimer=setInterval(drawQr,5000);wake()}
-  else sleep();
+  else{if(qrFull)setFull(false);sleep()}
 }
 document.addEventListener('visibilitychange',()=>{
-  if(!document.hidden&&!$('qr').hidden){drawQr();wake()}
+  if(document.hidden)return;
+  if(shownDay!==day(new Date()))render();
+  if(!$('qr').hidden){drawQr();wake()}
 });
-$('qrfs').onclick=()=>{
-  qrFull=!qrFull;
-  document.body.classList.toggle('fs',qrFull);
-  if(qrFull){wake();const s=$('qr');try{(s.requestFullscreen||s.webkitRequestFullscreen||(()=>{})).call(s)}catch{}}
-  else{try{document.exitFullscreen&&document.exitFullscreen()}catch{}sleep()}
-};
-$('qrstop').onclick=()=>{if(qrFull)$('qrfs').click()};
-document.addEventListener('fullscreenchange',()=>{
-  if(!document.fullscreenElement&&qrFull){qrFull=false;document.body.classList.remove('fs')}
+const fullElement=()=>document.fullscreenElement||document.webkitFullscreenElement;
+async function setFull(on){
+  qrFull=on;document.body.classList.toggle('fs',on);window.scrollTo(0,0);
+  if(on)wake();
+  // Sans API Fullscreen, ou si elle refuse, la classe fs assure seule l'affichage.
+  try{
+    const s=$('qr');
+    if(on)await (s.requestFullscreen||s.webkitRequestFullscreen)?.call(s);
+    else if(fullElement())await (document.exitFullscreen||document.webkitExitFullscreen)?.call(document);
+  }catch{}
+}
+$('qrfs').onclick=()=>setFull(true);
+$('qrstop').onclick=()=>setFull(false);
+for(const name of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(name,()=>{
+  if(!fullElement()&&qrFull)setFull(false);
 });
-render();readHash();
-if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>notice('Mode hors ligne indisponible.'));
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&qrFull)setFull(false)});
+// Deux onglets ouverts : l'un ne doit pas écraser les ajouts de l'autre.
+window.addEventListener('storage',e=>{if(e.key===store||e.key===null){state=read();render()}});
+render();if(startNotice)notice(startNotice);readHash();
+if('serviceWorker' in navigator){
+  if(navigator.serviceWorker.controller)navigator.serviceWorker.addEventListener('controllerchange',
+    ()=>notice('Nouvelle version prête : ferme puis rouvre Basic Easy.'));
+  navigator.serviceWorker.register('./sw.js').catch(()=>{if($('status').hidden)notice('Mode hors ligne indisponible.')});
+}

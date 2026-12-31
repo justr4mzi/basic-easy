@@ -9,6 +9,7 @@ import secrets
 import shutil
 import subprocess
 import tempfile
+import time
 import uuid
 from datetime import datetime, date
 from pathlib import Path
@@ -25,10 +26,14 @@ SITE = 'https://justr4mzi.github.io/basic-easy/'
 ROOT = Path(os.environ['LOCALAPPDATA']) / 'BasicEasy'
 OLD_ROOT = Path(os.environ['LOCALAPPDATA']) / 'FitCarnet'
 FILE = ROOT / 'profils.dat'
-GH = Path(os.environ['ProgramFiles']) / 'GitHub CLI/gh.exe'
+VERSION = '0.2.0'
 
 DEVICE_RE = re.compile(r'J[0-9a-f]{36}')
 SECURE_RE = re.compile(r'X[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}')
+
+
+class GistGone(RuntimeError):
+    """Le Gist n'existe plus sur GitHub."""
 
 
 def load():
@@ -61,13 +66,23 @@ def device_ids(profile, persist):
     return {'Device-Id': profile['device'], 'Secure-Device-Id': profile['secure']}
 
 
+def clean_temp():
+    """Efface les dossiers de navigation privée laissés par une fermeture brutale."""
+    for folder in Path(tempfile.gettempdir()).glob('BasicEasy-*'):
+        try:
+            if folder.is_dir() and time.time() - folder.stat().st_mtime > 86400:
+                shutil.rmtree(folder, ignore_errors=True)
+        except OSError:
+            pass
+
+
 def private_browser(url):
     choices = [('Microsoft/Edge/Application/msedge.exe', '--inprivate'),
                ('Google/Chrome/Application/chrome.exe', '--incognito')]
     for path, flag in choices:
         for root in ('ProgramFiles(x86)', 'ProgramFiles', 'LOCALAPPDATA'):
-            exe = Path(os.environ[root]) / path
-            if exe.is_file():
+            exe = Path(os.environ.get(root, '')) / path
+            if exe.is_absolute() and exe.is_file():
                 with tempfile.TemporaryDirectory(prefix='BasicEasy-', ignore_cleanup_errors=True) as tmp:
                     subprocess.run([str(exe), flag, '--user-data-dir='+tmp, '--no-first-run',
                                     '--no-default-browser-check', '--disable-sync', '--new-window', url],
@@ -101,19 +116,21 @@ def visit_row(v):
         dt = datetime.fromisoformat(start)
         if dt.tzinfo:
             dt = dt.astimezone()
-        day, hour = dt.date().isoformat(), dt.strftime('%H:%M')
+        day = dt.date().isoformat()
+        if len(start) > 10:  # une date seule ne donne pas d'heure
+            hour = dt.strftime('%H:%M')
     except ValueError:
         if re.match(r'^([01]\d|2[0-3]):[0-5]\d', start):
             hour = start[:5]
     return [day, hour, str(v.club or '')[:120]]
 
 
-async def ensure_qr(client, session, profile):
-    """Vérifie l'accès QR et active l'appareil si Basic-Fit le demande."""
+async def ensure_qr(client, session, profile, force=False):
+    """Vérifie l'accès QR et active l'appareil si Basic-Fit le demande (ou si force)."""
     raw = await client._api_get('/member/info')
     state = raw.get('qrState') if isinstance(raw, dict) else None
     state = state if isinstance(state, dict) else {}
-    if state.get('hasQrAccess') is True and state.get('shouldSwap') is False:
+    if not force and state.get('hasQrAccess') is True and state.get('shouldSwap') is False:
         profile['qr'] = 'active'
         return
     token = await client._auth.async_get_access_token()
@@ -129,7 +146,7 @@ async def ensure_qr(client, session, profile):
             profile['qr'] = 'pending'
 
 
-async def sync(profile, persist, grant=None):
+async def sync(profile, persist, grant=None, force=False):
     headers = device_ids(profile, persist)
     async with aiohttp.ClientSession(headers=headers) as session:
         if grant:
@@ -138,8 +155,11 @@ async def sync(profile, persist, grant=None):
         else:
             tokens = TokenSet.from_dict(profile['tokens'])
 
+        verified = not grant
+
         def remember(t):
-            if not grant:
+            # Avec une nouvelle connexion, on attend de savoir que c'est le bon compte.
+            if verified:
                 profile['tokens'] = t.to_dict()
                 persist()
 
@@ -150,9 +170,10 @@ async def sync(profile, persist, grant=None):
         if profile.get('member') and profile['member'] != member.membership_number:
             raise RuntimeError('Compte différent. Utilise « Ajouter » pour créer un autre profil.')
         profile.update(member=member.membership_number, tokens=client.tokens.to_dict())
+        verified = True
         persist()
         try:
-            await ensure_qr(client, session, profile)
+            await ensure_qr(client, session, profile, force)
         except Exception:
             profile['qr'] = 'pending'
         visits = await client.get_all_visits()
@@ -164,6 +185,29 @@ async def sync(profile, persist, grant=None):
                                since=iso_day(member.member_since), updated=datetime.now().astimezone().isoformat(),
                                visits=sorted(items, reverse=True))
         persist()
+
+
+async def renew(profile, persist):
+    """Change l'identifiant d'appareil et la clé : les anciens liens ne servent plus.
+
+    Si Basic-Fit ne confirme pas le nouvel appareil, l'ancien est conservé.
+    """
+    old = {name: profile[name] for name in ('device', 'secure') if name in profile}
+    for name in ('device', 'secure'):
+        profile.pop(name, None)
+    profile['qr'] = 'pending'
+    try:
+        await sync(profile, persist, force=True)
+    finally:
+        if profile.get('qr') == 'active':
+            profile['key'] = secrets.token_hex(32)
+        else:
+            profile.update(old)
+        if 'data' in profile and profile.get('device'):
+            profile['data']['device'] = profile['device']
+        persist()
+    if profile['qr'] != 'active':
+        raise RuntimeError('Basic-Fit n’a pas confirmé le nouvel appareil. L’ancien est conservé.')
 
 
 def b64(data):
@@ -184,10 +228,29 @@ def link(profile):
     return SITE + '#s.' + key + '.' + bundle(profile)
 
 
+def find_gh():
+    """Cherche GitHub CLI aux emplacements habituels, puis dans le PATH."""
+    env = os.environ.get
+    places = [Path(env(root, '')) / tail for root, tail in (
+        ('ProgramFiles', 'GitHub CLI/gh.exe'), ('ProgramFiles(x86)', 'GitHub CLI/gh.exe'),
+        ('LOCALAPPDATA', 'Programs/GitHub CLI/gh.exe'), ('LOCALAPPDATA', 'Microsoft/WinGet/Links/gh.exe'),
+        ('USERPROFILE', 'scoop/shims/gh.exe'))]
+    places += [Path(folder.strip('"')) / 'gh.exe' for folder in env('PATH', '').split(os.pathsep) if folder]
+    for exe in places:
+        if exe.is_absolute() and exe.is_file():
+            return str(exe)
+    raise FileNotFoundError('GitHub CLI')
+
+
+def run_gh(args, body=None):
+    return subprocess.run([find_gh(), 'api', '--hostname', 'github.com', *args], input=body,
+                          capture_output=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+
+
 def gist_request(method, gist='', content=None):
     if gist and not re.fullmatch('[a-f0-9]{32}', gist):
         raise ValueError('Identifiant incorrect.')
-    args = [str(GH), 'api', '--hostname', 'github.com', '-X', method, 'gists'+('/'+gist if gist else '')]
+    args = ['-X', method, 'gists'+('/'+gist if gist else '')]
     body = None
     if content:
         payload = {'files': {'carnet.enc': {'content': content}}}
@@ -195,8 +258,17 @@ def gist_request(method, gist='', content=None):
             payload.update(public=False, description='Basic Easy · archive chiffrée')
         body = json.dumps(payload).encode()
         args += ['--input', '-', '--jq', '.id']
-    p = subprocess.run(args, input=body, capture_output=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+    p = run_gh(args, body)
     if p.returncode:
+        if gist and b'HTTP 404' in p.stderr:
+            # GitHub répond aussi 404 quand le compte connecté n'a pas les droits :
+            # seule une lecture en 404 prouve que le Gist a disparu.
+            check = run_gh(['--silent', 'gists/' + gist])
+            if check.returncode and b'HTTP 404' in check.stderr:
+                raise GistGone('Ce Gist n’existe plus sur GitHub.')
+            if not check.returncode:
+                raise RuntimeError('Le Gist existe encore, mais GitHub CLI n’a pas le droit de le modifier. '
+                                   'Reconnecte le compte GitHub qui l’a créé, avec le droit « gist ».')
         raise RuntimeError('GitHub indisponible. Vérifie la connexion de GitHub CLI et le droit « gist ».')
     if content:
         result = p.stdout.decode().strip()
@@ -205,12 +277,25 @@ def gist_request(method, gist='', content=None):
         return result
 
 
+def forget_gist(profile):
+    profile.pop('gist', None)
+    profile['key'] = secrets.token_hex(32)
+
+
 def publish(profile):
-    profile['gist'] = gist_request('PATCH' if profile.get('gist') else 'POST',
-                                    profile.get('gist', ''), bundle(profile))
+    try:
+        profile['gist'] = gist_request('PATCH' if profile.get('gist') else 'POST',
+                                       profile.get('gist', ''), bundle(profile))
+    except GistGone:
+        # Supprimé volontairement sur GitHub : on ne le recrée pas sans demander.
+        forget_gist(profile)
+        raise GistGone('Le Gist a été supprimé sur GitHub. Tes données sont à jour : '
+                       'copie le nouveau lien ou réactive la synchronisation.') from None
 
 
 def revoke(profile):
-    gist_request('DELETE', profile['gist'])
-    profile.pop('gist')
-    profile['key'] = secrets.token_hex(32)
+    try:
+        gist_request('DELETE', profile['gist'])
+    except GistGone:
+        pass  # déjà supprimé : c'est le résultat voulu
+    forget_gist(profile)

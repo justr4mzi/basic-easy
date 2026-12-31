@@ -5,7 +5,11 @@ if (!(Test-Path .venv\Scripts\python.exe)) { python -m venv .venv }
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 & .\.venv\Scripts\python.exe -m unittest test_core -v
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
+if (Get-Command node -ErrorAction SilentlyContinue) {
+  node --test test_app.mjs
+  if ($LASTEXITCODE) { exit $LASTEXITCODE }
+} else { Write-Host 'Node.js absent : tests de la page web ignores.' }
 & .\.venv\Scripts\pyinstaller.exe --noconfirm --onefile --windowed --name BasicEasy --workpath build-release --distpath release --icon app.ico --add-data "app.ico;." --add-data "LICENSE-basicfit.txt;." --collect-all curl_cffi --log-level WARN BasicEasy.py
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-& .\release\BasicEasy.exe --self-test
-exit $LASTEXITCODE
+$test = Start-Process .\release\BasicEasy.exe '--self-test' -Wait -PassThru
+exit $test.ExitCode

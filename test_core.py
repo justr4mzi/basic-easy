@@ -4,6 +4,7 @@ import gzip
 import json
 import secrets
 import tempfile
+import tkinter as tk
 import unittest
 import uuid
 from pathlib import Path
@@ -12,7 +13,9 @@ from unittest.mock import patch, AsyncMock
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+import BasicEasy
 import core
+import version
 
 
 def decrypt(profile):
@@ -131,6 +134,131 @@ class Checks(unittest.TestCase):
         device = '3da383d35b560fbc4749f8e6a28d29cdac3d'
         digest = hashlib.sha256((card + guid + str(moment) + device).encode()).hexdigest()
         self.assertEqual(digest[-8:].upper(), 'A8B89BAA')
+
+    def test_cache_version(self):
+        """Sans nouveau nom de cache, les téléphones gardent l'ancienne page."""
+        self.assertEqual(version.current(), version.expected(), 'Lance « python version.py ».')
+
+    def test_manifest(self):
+        data = json.loads((version.ROOT / 'manifest.webmanifest').read_text(encoding='utf-8'))
+        self.assertEqual(data['theme_color'], '#142b29')
+        for icon in data['icons']:
+            self.assertTrue((version.ROOT / icon['src']).is_file())
+
+    def test_visit_without_time(self):
+        row = core.visit_row(SimpleNamespace(date='2026-03-01', start_time='2026-03-01', club='Lyon'))
+        self.assertEqual(row, ['2026-03-01', '', 'Lyon'])
+
+
+def gh(*answers):
+    """Simule GitHub CLI : une réponse (code, sortie, erreur) par appel."""
+    return patch.object(core, 'run_gh', side_effect=[
+        SimpleNamespace(returncode=c, stdout=o, stderr=e) for c, o, e in answers])
+
+
+MISSING, FOUND = (1, b'', b'gh: Not Found (HTTP 404)'), (0, b'', b'')
+
+
+class GistChecks(unittest.TestCase):
+    def profile(self):
+        return {'key': '11' * 32, 'gist': 'f' * 32, 'data': {'visits': []}}
+
+    def test_deleted_gist_can_be_cut(self):
+        p = self.profile()
+        with gh(MISSING, MISSING):
+            core.revoke(p)
+        self.assertNotIn('gist', p)
+        self.assertNotEqual(p['key'], '11' * 32)
+
+    def test_deleted_gist_is_not_recreated(self):
+        p = self.profile()
+        with gh(MISSING, MISSING) as calls, self.assertRaises(core.GistGone):
+            core.publish(p)
+        self.assertEqual(calls.call_count, 2)
+        self.assertIn('#s.', core.link(p))
+
+    def test_gist_of_another_account_is_kept(self):
+        for action in (core.revoke, core.publish):
+            p = self.profile()
+            with gh(MISSING, FOUND), self.assertRaises(RuntimeError) as error:
+                action(p)
+            self.assertNotIsInstance(error.exception, core.GistGone)
+            self.assertEqual(p['gist'], 'f' * 32)
+
+    def test_network_error_keeps_gist(self):
+        p = self.profile()
+        with gh((1, b'', b'error connecting')), self.assertRaises(RuntimeError):
+            core.revoke(p)
+        self.assertEqual(p['gist'], 'f' * 32)
+
+
+class Renewal(unittest.TestCase):
+    def renew(self, status):
+        class Session(FakeSession):
+            def __init__(self, **kwargs):
+                super().__init__(status)
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+        p = dict(key='11' * 32, tokens={'refresh_token': 'x'}, qr='active',
+                 device='J' + 'a' * 36, secure='X' + str(uuid.uuid4()))
+        client = mock_client({'hasQrAccess': True, 'shouldSwap': False})
+        with patch.object(core.BasicFitClient, 'create', return_value=client), \
+                patch.object(core.aiohttp, 'ClientSession', Session):
+            try:
+                asyncio.run(core.renew(p, lambda: None))
+            except RuntimeError:
+                pass
+        return p
+
+    def test_success(self):
+        p = self.renew(200)
+        self.assertNotEqual(p['device'], 'J' + 'a' * 36)
+        self.assertNotEqual(p['key'], '11' * 32)
+        self.assertEqual(p['data']['device'], p['device'])
+
+    def test_refused_keeps_old_device(self):
+        p = self.renew(500)
+        self.assertEqual(p['device'], 'J' + 'a' * 36)
+        self.assertEqual(p['key'], '11' * 32)
+        self.assertEqual(p['data']['device'], p['device'])
+
+
+class Window(unittest.TestCase):
+    """L'interface réelle, avec des données fictives et sans rien enregistrer."""
+    def setUp(self):
+        self.root = tk.Tk()
+        self.addCleanup(self.root.destroy)
+        for target, name in ((core, 'save'), (core, 'private_browser')):
+            p = patch.object(target, name)
+            setattr(self, name, p.start())
+            self.addCleanup(p.stop)
+
+    def texts(self, widget):
+        found = [widget.cget('text')] if isinstance(widget, (tk.Label, tk.Button)) else []
+        return found + [t for child in widget.winfo_children() for t in self.texts(child)]
+
+    def test_qr_status(self):
+        data = dict(name='A', plan='', club='', visits=[], updated='2026-12-31T10:00:00', card='V0', device='J0')
+        app = BasicEasy.App(self.root, [dict(label='Test', key='00' * 32, qr='pending', data=data)])
+        self.assertFalse(any('Accès QR prêt' in t for t in self.texts(app.page)))
+        app.current['qr'] = 'active'
+        app.show()
+        self.assertTrue(any('Accès QR prêt' in t for t in self.texts(app.page)))
+        self.root.update()
+        self.assertGreaterEqual(app.page.winfo_height(), app.page.winfo_reqheight())
+
+    def test_cancelled_account_is_not_saved(self):
+        app = BasicEasy.App(self.root, [])
+        with patch.object(BasicEasy.simpledialog, 'askstring', return_value='Test'):
+            app.add()
+        app.cancel()
+        self.assertEqual(app.profiles, [])
+        self.assertIsNone(app.current)
+        self.save.assert_not_called()
 
 
 if __name__ == '__main__':
