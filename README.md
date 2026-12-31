@@ -38,6 +38,8 @@
 2. Clique sur **Connecter mon compte** et connecte-toi sur `login.basic-fit.com`, dans la fenêtre privée qui s'ouvre.
 3. Quand le navigateur demande d'ouvrir BasicEasy.exe, clique sur **Ouvrir** : tes données se chargent toutes seules.
 
+Si tu fais un test antivirus, il peut y avoir quelques faux positifs : l'exécutable est récent et n'est pas signé. Le code source est public.
+
 ### 2. Sur le téléphone
 
 1. Sur le PC, ouvre **Téléphone** et scanne le code avec l'appareil photo. Tu peux aussi copier le lien et te l'envoyer.
