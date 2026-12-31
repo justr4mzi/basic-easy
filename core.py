@@ -343,6 +343,14 @@ def redirect_code(value, challenge):
     return parse_redirect(address, expected_state=challenge.state)
 
 
+def date_accounts(profiles):
+    """Un compte dure 4 semaines dès son ajout. Ceux d'une ancienne version, sans date, partent d'aujourd'hui."""
+    missing = [p for p in profiles if not p.get('added')]
+    for p in missing:
+        p['added'] = date.today().isoformat()
+    return bool(missing)
+
+
 def iso_day(text):
     try:
         return date.fromisoformat(str(text)[:10]).isoformat()
@@ -662,6 +670,8 @@ def bundle(profile, visits=None):
     nonce = secrets.token_bytes(12)
     # Les amis restent sur ce PC, même si le profil vient d'une version qui les mettait dans le lien.
     data = {name: value for name, value in profile['data'].items() if name not in ('invite', 'friends')}
+    if profile.get('added'):
+        data['added'] = profile['added']  # l'application iPhone reprend le même compte à rebours
     if visits is not None:
         data['visits'] = data['visits'][:visits]
     packed = gzip.compress(json.dumps(data, separators=(',', ':'), ensure_ascii=False).encode())

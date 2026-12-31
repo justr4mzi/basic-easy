@@ -93,13 +93,13 @@ class App:
             'managing': bool(self.managing), 'toast': self.toast,
             'login': login and {'automatic': login['automatic'], 'app': 'BasicEasy.exe' if getattr(sys, 'frozen', False) else 'Python'},
             'accounts': [{'id': str(id(x)), 'name': x['label'], 'initials': initials(x['label']),
-                          'plan': (x.get('data') or {}).get('plan', ''), 'current': x is p} for x in self.profiles],
+                          'plan': (x.get('data') or {}).get('plan', ''), 'added': x.get('added', ''), 'current': x is p} for x in self.profiles],
             'account': self.account(p) if p else None}
 
     def account(self, p):
         d = p.get('data')
         state, when = self.friends_state.get(id(p), ('', 0))
-        view = {'id': str(id(p)), 'label': p['label'], 'connected': bool(p.get('tokens')), 'ready': 'none', 'visits': []}
+        view = {'id': str(id(p)), 'label': p['label'], 'connected': bool(p.get('tokens')), 'added': p.get('added', ''), 'ready': 'none', 'visits': []}
         if d:
             ready = bool(d.get('card') and d.get('device'))
             view.update(name=d['name'], plan=d['plan'], club=d['club'], card=d['card'][-4:], updated=d['updated'],
@@ -113,7 +113,7 @@ class App:
 
     def scan(self, p):
         """Le lien est chiffré avec un nombre aléatoire : on garde le même tant que rien ne change."""
-        mark = p['key'], p.get('gist'), p['data']['updated'], p['data']['device']
+        mark = p['key'], p.get('gist'), p['data']['updated'], p['data']['device'], p.get('added')
         if getattr(self, 'scanned', (None,))[0] != mark:
             self.scanned = mark, core.scan_link(p)
         return self.scanned[1]
@@ -130,7 +130,7 @@ class App:
     def run(self, action, value=None):
         """Point d'entrée unique de l'affichage."""
         names = ('ready', 'theme', 'lang', 'upgrade', 'select', 'add', 'reconnect', 'paste', 'cancel', 'sync', 'friends', 'manage', 'manage_end',
-                 'copy_link', 'copy_invite', 'copy_friend', 'rename', 'remove', 'renew', 'publish', 'revoke', 'open')
+                 'copy_link', 'copy_invite', 'copy_friend', 'rename', 'added', 'remove', 'renew', 'publish', 'revoke', 'open')
         if action not in names:
             return
         try:
@@ -230,6 +230,19 @@ class App:
         if any(x is not p and x['label'].casefold() == name.casefold() for x in self.profiles):
             raise Stop('Un autre compte porte déjà ce nom.')
         p['label'] = name
+        self.save()
+        self.push()
+
+    def do_added(self, day):
+        """Change la date d'ajout, donc la fin des 4 semaines ; sans date, on repart d'aujourd'hui."""
+        p, today = self.need(), core.date.today()
+        try:
+            chosen = core.date.fromisoformat(str(day)) if day else today
+        except ValueError:
+            raise Stop('Cette date n’est pas valable.') from None
+        if chosen > today:
+            raise Stop('Choisis aujourd’hui ou une date passée.')
+        p['added'] = chosen.isoformat()
         self.save()
         self.push()
 
@@ -452,7 +465,7 @@ class App:
             self.end_login()
         self.focus()
         known = login['account']
-        p = known or {'label': self.t('Mon compte'), 'key': secrets.token_hex(32)}
+        p = known or {'label': self.t('Mon compte'), 'key': secrets.token_hex(32), 'added': core.date.today().isoformat()}
 
         def persist():
             """Un nouveau compte n'est gardé qu'une fois reconnu par Basic-Fit."""
@@ -748,6 +761,8 @@ if __name__ == '__main__':
     core.unlisten()  # reste éventuel d'une fermeture brutale
     try:
         saved = core.load()
+        if core.date_accounts(saved):
+            core.save(saved)
     except Exception:
         alert('Tes comptes sont illisibles. Les données existantes sont conservées.')
         sys.exit(1)

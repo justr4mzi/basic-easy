@@ -194,5 +194,15 @@
 "Ton QR n’est plus actif": "Your QR is no longer active",
 "Basic-Fit risque de le refuser au portique. L’appli officielle ou un autre appareil a sans doute pris le relais.": "Basic-Fit may refuse it at the gate. The official app or another device has probably taken over.",
 "Une fois réactivé, n’ouvre plus l’appli officielle : Basic-Fit limite le nombre de changements d’appareil.": "Once it’s reactivated, don’t open the official app again: Basic-Fit limits device changes.",
-"Réactiver": "Reactivate"
+"Réactiver": "Reactivate",
+"Durée": "Time left",
+"Expiré": "Expired",
+"Expire aujourd’hui": "Expires today",
+"Expire demain": "Expires tomorrow",
+"Expire dans {0} jours": "Expires in {0} days",
+"Ajouté le": "Added on",
+"4 semaines par compte.": "4 weeks per account.",
+"Repartir pour 4 semaines": "Start 4 new weeks",
+"Cette date n’est pas valable.": "This date isn’t valid.",
+"Choisis aujourd’hui ou une date passée.": "Choose today or a past date."
 }

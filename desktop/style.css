@@ -172,4 +172,5 @@ dialog .push{justify-content:flex-end;padding-top:22px}
 .news .btn{margin-left:auto}
 @media(max-width:960px){.view{padding:28px}.pass{--cut:194px}}
 @media(prefers-reduced-motion:reduce){*,*::after{animation-duration:.01s!important;transition:none!important}.spin,.wait i{animation-duration:2.4s!important}}
+.menu .soon{color:var(--bad)}.line input[type=date]{width:150px}
 .stub .next{display:block;margin-top:4px;font-weight:650}

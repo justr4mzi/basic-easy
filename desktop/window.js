@@ -80,7 +80,7 @@ function drawMenu(){
   const who=a&&h('button',{class:'who','aria-expanded':String(menu),onclick:e=>{e.stopPropagation();menu=!menu;drawMenu()}},face(state.accounts.find(x=>x.current).initials),
     h('span',{},h('b',{},a.label),h('small',{},a.plan||'Non connecté')),icon('chevron',17));
   const list=menu&&h('div',{class:'menu'},state.accounts.map(x=>h('button',{onclick:()=>{menu=false;x.current?drawMenu():call('select',x.id)}},face(x.initials),
-    h('span',{},h('b',{},x.name),h('small',{},x.plan||'Non connecté')),x.current&&h('span',{class:'tick'},icon('check',17)))),h('hr'),
+    h('span',{},h('b',{},x.name),h('small',{class:daysLeft(x.added)<=3&&x.added?'soon':null},lifetime(x.added)||x.plan||'Non connecté')),x.current&&h('span',{class:'tick'},icon('check',17)))),h('hr'),
     h('button',{onclick:()=>{menu=false;drawMenu();call('add')}},h('span',{class:'face'},icon('plus',17)),h('b',{},'Ajouter un compte')));
   $('foot').replaceChildren(...[night,list,who].filter(Boolean));
 }
@@ -88,6 +88,15 @@ document.addEventListener('click',e=>{if(menu&&!e.target.closest('.menu')){menu=
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&menu){menu=false;drawMenu()}});
 document.addEventListener('contextmenu',e=>{if(!e.target.closest('input'))e.preventDefault()});
 
+// Un compte dure 4 semaines à partir de son ajout.
+function daysLeft(added){
+  const from=Date.parse(added+'T12:00');
+  return added?28-Math.round((Date.parse(day(new Date())+'T12:00')-from)/864e5):null;
+}
+function lifetime(added){
+  const left=daysLeft(added);
+  return left===null?'':left<0?t('Expiré'):left===0?t('Expire aujourd’hui'):left===1?t('Expire demain'):t('Expire dans {0} jours',left);
+}
 // Basic-Fit impose un délai entre deux entrées (3 heures le plus souvent).
 function nextEntry(a){
   const last=a.visits.filter(v=>v[1]).map(v=>Date.parse(v[0]+'T'+v[1])).reduce((x,y)=>Math.max(x,y),0),end=last+a.pause*60000,now=Date.now();
@@ -105,7 +114,7 @@ const views={
       h('div',{class:'top'},h('h1',{},now.toLocaleDateString(locale(),{weekday:'long',day:'numeric',month:'long'}).replace(/^./,c=>c.toUpperCase()))),
       h('section',{class:'pass','aria-label':'Carte de membre'},
         h('div',{},h('div',{class:'name'},a.name||a.label),
-          h('dl',{},[['Club',a.club],['Formule',a.plan],['Carte',a.card&&'•••• '+a.card]].filter(x=>x[1]).map(([k,v])=>h('div',{},h('dt',{},k),h('dd',{title:v},v))))),
+          h('dl',{},[['Club',a.club],['Formule',a.plan],['Carte',a.card&&'•••• '+a.card],['Durée',lifetime(a.added)]].filter(x=>x[1]).map(([k,v])=>h('div',{},h('dt',{},k),h('dd',{title:v},v))))),
         h('div',{class:'stub'},h('div',{},h('div',{class:'state'},label),h('small',{},t('Actualisé {0}',ago(Date.parse(a.updated)))),next&&h('small',{class:'next'},t('Prochaine entrée vers {0}',next))),
           btn(busy?'En cours':'Actualiser',()=>call('sync'),'dark-on',busy?'spin':'refresh'))),
       h('div',{class:'pair'},
@@ -154,6 +163,7 @@ const views={
       h('div',{class:'top'},h('h1',{},'Réglages')),
       h('section',{class:'group'},h('h2',{},'Compte'),h('div',{class:'card'},
         line('Nom affiché','Seulement sur ce PC.',name),
+        line('Ajouté le',lifetime(a.added)+' · '+t('4 semaines par compte.'),h('input',{type:'date',value:a.added,max:day(new Date()),'aria-label':'Ajouté le',onchange:e=>e.target.value&&call('added',e.target.value)}),btn('Repartir pour 4 semaines',()=>call('added'),'small')),
         line('Connexion Basic-Fit',a.friends.state==='expired'?'Ta session a expiré.':a.connected?'Connecté':'Non connecté',btn('Se reconnecter',()=>call('reconnect'),'small')),
         line('Mon Basic-Fit','Abonnement, paiements et factures.',btn('Ouvrir le site',()=>call('open','member'),'small','out')))),
       h('section',{class:'group'},h('h2',{},'Application'),h('div',{class:'card'},

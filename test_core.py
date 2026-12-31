@@ -526,6 +526,31 @@ class Window(unittest.TestCase):
         self.assertEqual([p['label'] for p in app.profiles], ['Test'])
         self.assertEqual(app.free_name('TEST'), 'Test 2')
 
+    def test_four_weeks(self):
+        today = core.date.today().isoformat()
+        old, dated = account(), account('Autre', added='2026-01-02')
+        self.assertTrue(core.date_accounts([old, dated]))
+        self.assertEqual((old['added'], dated['added']), (today, '2026-01-02'))
+        self.assertFalse(core.date_accounts([old, dated]))
+        app = self.app(dated)
+        self.assertEqual(app.state()['account']['added'], '2026-01-02')
+        before = app.state()['account']['scan']
+        app.run('added', '2026-02-03')
+        self.assertEqual(app.current['added'], '2026-02-03')
+        self.assertNotEqual(app.state()['account']['scan'], before)  # le téléphone reçoit la nouvelle date
+        for wrong in ('n’importe quoi', '2999-01-01'):
+            app.run('added', wrong)
+            self.assertEqual(app.current['added'], '2026-02-03')
+        app.run('added')
+        self.assertEqual(app.current['added'], today)
+
+    def test_link_carries_the_date(self):
+        p = account(added='2026-01-02')
+        raw = core.scan_link(p).split('.')[-1]
+        raw = base64.urlsafe_b64decode(raw + '=' * (-len(raw) % 4))
+        read = json.loads(gzip.decompress(AESGCM(bytes.fromhex(p['key'])).decrypt(raw[:12], raw[12:], None)))
+        self.assertEqual(read['added'], '2026-01-02')
+
     def test_theme_is_remembered(self):
         app = self.app()
         app.run('theme', True)
