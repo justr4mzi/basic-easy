@@ -38,9 +38,15 @@ jobs:
         run: |
           set -o pipefail
           ID=$(xcrun simctl list devices available | grep -E "iPhone 1[67]( Pro)? \(" | tail -1 | grep -oE "[0-9A-F-]{36}")
-          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID"
-          xcodebuild -project BasicEasy.xcodeproj -scheme BasicEasy -destination "id=$ID" -derivedDataPath build test 2>&1 \
-            | tee /tmp/essais.txt | grep -E "error:|Test Case.*(passed|failed)|LIEN_IPHONE|TEST (SUCCEEDED|FAILED)|Executed"
+          (xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" > /dev/null) &
+          xcodebuild -project BasicEasy.xcodeproj -scheme BasicEasy -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
+            -derivedDataPath build build-for-testing 2>&1 | tee /tmp/essais.txt | grep -E "error:|BUILD"
+          wait
+          for i in $(seq 12); do # Xcode met parfois du temps à voir le simulateur
+            xcodebuild -project BasicEasy.xcodeproj -scheme BasicEasy -showdestinations 2>/dev/null | grep -q "$ID" && break; sleep 10
+          done
+          xcodebuild -project BasicEasy.xcodeproj -scheme BasicEasy -destination "id=$ID" -derivedDataPath build test-without-building 2>&1 \
+            | tee -a /tmp/essais.txt | grep -E "error:|Test Case.*(passed|failed)|TEST .*(SUCCEEDED|FAILED)|Executed"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
