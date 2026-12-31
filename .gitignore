@@ -1,0 +1,9 @@
+.venv/
+build/
+build-release/
+dist/
+release/
+__pycache__/
+*.spec
+package/
+test.png
