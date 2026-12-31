@@ -2,21 +2,10 @@
 const $=id=>document.getElementById(id);
 const base=new URL('./',location.href).href, store='basiceasy.v1';
 // manual : ajouts du compte affiché ; others : ajouts des autres comptes, par numéro de carte.
-// invites : lien d'inscription collé ici, par numéro de carte.
-const empty=()=>({manual:[],others:{},invites:{},profile:null,source:null});
+const empty=()=>({manual:[],others:{},profile:null,source:null});
 const isVisit=v=>Array.isArray(v)&&v.length===3&&v.every(s=>typeof s==='string')&&/^\d{4}-\d\d-\d\d$/.test(v[0]);
 const isObject=o=>!!o&&typeof o==='object'&&!Array.isArray(o);
 const isProfile=p=>isObject(p)&&!!p.updated&&Array.isArray(p.visits)&&p.visits.every(isVisit);
-// Lien d'inscription donné par Basic-Fit, jamais une adresse de connexion.
-function inviteUrl(text){
-  try{
-    const u=new URL(String(text).trim());
-    if(u.protocol!=='https:'||u.port||u.username||u.password||!/(^|\.)basic-fit\.com$/.test(u.hostname)||
-      /^(login|auth)\./.test(u.hostname)||/oauth|\/login|\/sso|access_token|refresh_token|[?&#](code|state|token)=/i.test(u.href)||
-      (u.pathname==='/'&&!u.search&&!u.hash)||u.href.length>1400)return '';
-    return u.href;
-  }catch{return ''}
-}
 let startNotice='';
 // Un stockage illisible ne doit jamais bloquer la page : on garde ce qui est valable
 // et on met l'original de côté.
@@ -33,7 +22,6 @@ function read(){
     if(clean.profile&&typeof s.source==='string')clean.source=s.source;
     if(isObject(s.others))for(const [card,list] of Object.entries(s.others))
       if(Array.isArray(list))clean.others[card]=list.filter(isVisit);
-    if(isObject(s.invites))for(const [card,url] of Object.entries(s.invites))if(inviteUrl(url))clean.invites[card]=url;
     return clean;
   }catch{
     startNotice='Données locales illisibles : réimporte ton lien privé.';
@@ -50,7 +38,7 @@ function notice(text){
   timer=setTimeout(()=>$('status').hidden=true,7500);
 }
 function save(){
-  try{localStorage.setItem(store,JSON.stringify(state));return true}
+  try{localStorage.setItem(store,JSON.stringify(state));keepForIcon();return true}
   catch{notice('Stockage indisponible : les modifications ne seront pas conservées.');return false}
 }
 function tab(id){
@@ -61,8 +49,64 @@ function tab(id){
 }
 for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>tab(b.dataset.tab);
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>b.closest('dialog').close();
-$('install').onclick=()=>$('help').showModal();
-if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)$('install').hidden=true;
+// -- Écran d'accueil de l'iPhone : l'icône a sa propre mémoire, séparée de Safari.
+// Safari recopie à l'ajout les cookies (iOS 17.2+) et l'adresse affichée : le compte passe chiffré
+// dans un cookie, avec sa clé dans l'adresse (#k.), jamais envoyée au serveur. L'un sans l'autre
+// ne sert à rien. Tant que l'aide « Installer » est ouverte, l'adresse contient tout (#i.).
+const iphone=/iP(hone|ad|od)/.test(navigator.userAgent||'')||(/Macintosh/.test(navigator.userAgent||'')&&navigator.maxTouchPoints>1);
+const standalone=matchMedia('(display-mode: standalone)').matches||!!navigator.standalone;
+if(standalone)$('install').hidden=true;
+if(!iphone){ // sur iPhone, le manifeste ferait oublier l'adresse affichée
+  const manifest=document.createElement('link');manifest.rel='manifest';manifest.href='manifest.webmanifest';document.head.append(manifest);
+}
+const cookieTail='; path='+new URL(base).pathname+'; secure; samesite=strict; max-age=';
+function encode(bytes){
+  let text='';for(const b of bytes)text+=String.fromCharCode(b);
+  return btoa(text).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+}
+function packet(visits){
+  const p=state.profile;if(!p?.card||!p.device)return '';
+  const data={...p,visits:p.visits.slice(0,visits)};delete data.invite;delete data.friends;
+  const bytes=new TextEncoder().encode(JSON.stringify({p:data,g:state.source}));
+  return encode(bytes);
+}
+let iconTurn=0;
+async function keepForIcon(){
+  if(!iphone||standalone||$('help').open)return;
+  const turn=++iconTurn,text=packet(0);if(!text)return;
+  try{
+    let key=localStorage.getItem(store+'.icone');
+    if(!/^[\w-]{43}$/.test(key||'')){key=encode(crypto.getRandomValues(new Uint8Array(32)));localStorage.setItem(store+'.icone',key)}
+    const k=await crypto.subtle.importKey('raw',decode(key),'AES-GCM',false,['encrypt']),iv=crypto.getRandomValues(new Uint8Array(12));
+    const body=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},k,new TextEncoder().encode(text)));
+    const value=encode([...iv,...body]);
+    if(turn!==iconTurn||$('help').open||!state.profile||value.length>3500)return;
+    document.cookie='basiceasy='+value+cookieTail+604800;
+    history.replaceState(null,'',base+'#k.'+key);
+  }catch{}
+}
+async function openCookie(key){
+  try{
+    const bytes=decode(/(?:^|; )basiceasy=([\w-]+)/.exec(document.cookie)[1]);
+    const k=await crypto.subtle.importKey('raw',decode(key),'AES-GCM',false,['decrypt']);
+    const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},k,bytes.slice(12));
+    if(openIcon(new TextDecoder().decode(plain))&&state.source&&navigator.onLine)load(state.source,true);
+  }catch{}
+}
+function openIcon(text){
+  if(state.profile||!text)return false;
+  try{
+    const {p,g}=JSON.parse(new TextDecoder().decode(decode(text)));
+    if(!isProfile(p)||!p.card||!p.device)return false;
+    state.profile=p;state.source=typeof g==='string'&&g.startsWith('g.')?g:null;
+    save();render();return true;
+  }catch{return false}
+}
+$('install').onclick=()=>{
+  const text=iphone&&packet(60);if(text)history.replaceState(null,'',base+'#i.'+text);
+  $('help').showModal();
+};
+$('help').addEventListener('close',()=>{history.replaceState(null,'',base);keepForIcon()});
 function el(tag,text){
   const e=document.createElement(tag);e.textContent=text;return e;
 }
@@ -90,7 +134,6 @@ function render(){
   $('club').textContent=p?.club||'Retrouve tes visites et ton QR d’entrée au club.';
   $('details').textContent=p?[p.name,p.plan,p.club,p.since?'Abonnement depuis le '+fmt(p.since):'', p.card?'Carte '+p.card:'', 'Données du '+new Date(p.updated).toLocaleString('fr-FR'),state.source?'Synchronisation via le PC':'Copie ponctuelle'].filter(Boolean).join(' · '):'Aucun compte importé.';
   $('sync').hidden=!state.source;
-  $('rules').textContent=/ultimate/i.test(p?.plan||'')?'Ultimate en France : un ami à chaque entraînement.':'En France : Ultimate, un ami à chaque séance. Premium, une fois par semaine ou à chaque séance si inscrit avant le 17 décembre 2024. Vérifie ton contrat.';
   const monday=new Date(now);monday.setDate(now.getDate()-(now.getDay()+6)%7);
   $('monthly').textContent=visits.filter(v=>v[0].startsWith(today.slice(0,7))).length;
   $('weekly').textContent=visits.filter(v=>v[0]>=day(monday)&&v[0]<=today).length;
@@ -104,15 +147,9 @@ function render(){
     bar.append(fill,fmt(d,{weekday:'short'}));$('graph').append(bar);
   });
   list($('recent'),visits.slice(0,3));
-  drawFriends();
   if(!$('qr').hidden)drawQr();
 }
 const decode=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
-// Lien d'inscription collé avant le premier import : on le rattache au compte importé.
-function adoptInvite(p){
-  if(state.profile||!p.card)return;
-  if(state.invites['']){state.invites[p.card]??=state.invites[''];delete state.invites['']}
-}
 function switchManual(p){
   const before=state.profile?.card,after=p.card;
   if(!before||!after||before===after)return;
@@ -141,8 +178,7 @@ async function load(fragment,refresh=false){
     if(!isProfile(p))throw Error();
     if(serial!==id)return;
     if(!refresh&&state.profile&&fragment!==state.source&&!confirm('Remplacer les données importées sur cet appareil ?'))return;
-    if(p.invite&&p.invite!==state.profile?.invite)delete state.invites[p.card||''];
-    adoptInvite(p);switchManual(p);state.profile=p;state.source=mode==='g'?fragment:null;qrGuid='';
+    switchManual(p);state.profile=p;state.source=mode==='g'?fragment:null;qrGuid='';
     const saved=save();render();
     if(!refresh)tab('qr');
     if(saved)notice('Carnet mis à jour · '+p.visits.length+' visites importées.');
@@ -155,8 +191,13 @@ async function load(fragment,refresh=false){
 }
 function readHash(){
   const hash=location.hash.slice(1);
-  if(hash){history.replaceState(null,'',base);load(hash)}
-  else if(state.source&&navigator.onLine)load(state.source,true);
+  if(hash.startsWith('k.')){
+    if(standalone)history.replaceState(null,'',base);
+    if(iphone&&standalone&&!state.profile)return openCookie(hash.slice(2));
+  }else if(hash.startsWith('i.')){ // ouverture depuis l'icône : ne sert que si sa mémoire est vide
+    history.replaceState(null,'',base);openIcon(hash.slice(2));
+  }else if(hash){history.replaceState(null,'',base);return load(hash)}
+  if(state.source&&navigator.onLine)load(state.source,true);
 }
 window.addEventListener('hashchange',readHash);
 $('load').onclick=()=>{
@@ -167,55 +208,15 @@ $('load').onclick=()=>{
 $('sync').onclick=()=>load(state.source,true);
 $('clean').onclick=()=>{
   if(confirm('Supprimer le profil, le lien et toutes les visites de ce navigateur ?')){
-    serial++;localStorage.removeItem(store);localStorage.removeItem(store+'.illisible');location.replace(base);
+    serial++;state=empty();document.cookie='basiceasy='+cookieTail+0;localStorage.removeItem(store);localStorage.removeItem(store+'.icone');localStorage.removeItem(store+'.illisible');location.replace(base);
   }
 };
-// -- Amis : la liste officielle est lue par le PC et arrive avec le lien privé.
-let invite='';
-const account=()=>state.profile?.card||'';
-const friendLink=url=>typeof url==='string'&&/^https:\/\/member\.basic-fit\.com\/friends\/[^\s"<>\\]{1,600}$/.test(url)?url:'';
-function drawFriends(){
-  invite=state.invites[account()]||friendLink(state.profile?.invite);
-  $('setup').hidden=!!invite;$('output').hidden=!invite;
-  if(invite){
-    const code=qrcode(0,'M');code.addData(invite);code.make();
-    $('inviteqr').innerHTML=code.createSvgTag(5,20);$('fill').href=invite;
-  }else $('inviteqr').replaceChildren();
-  $('friendhint').textContent=invite?'Envoie-lui le lien : il s’inscrit et reçoit son QR.':'Il manque ton lien d’inscription : clique sur Actualiser dans Basic Easy sur ton PC, puis importe ton lien privé ici.';
-  const all=Array.isArray(state.profile?.friends)?state.profile.friends.filter(f=>isObject(f)&&typeof f.name==='string'):[];
-  $('friends').replaceChildren();
-  if(!all.length)$('friends').append(el('p','Tes amis apparaissent ici une fois inscrits, après une actualisation sur le PC.'));
-  for(const f of all){
-    const entry=el('div',''),name=el('div',''),actions=el('div',''),url=friendLink(f.link);
-    entry.className='entry';actions.className='actions';
-    name.append(el('b',f.name),el('small','Inscrit'));
-    const add=(text,action)=>{const b=el('button',text);b.onclick=action;actions.append(b);return b};
-    add('On y va',()=>goNow(f,url)).className='primary';
-    if(url)add('Son QR',()=>share(url,false,`${f.name}, voici ton QR pour entrer avec moi à Basic-Fit :`));
-    entry.append(name,actions);$('friends').append(entry);
-  }
-}
-async function share(url,copy=false,text=''){
+async function share(url){
   try{
-    if(navigator.share&&!copy)await navigator.share({...(text&&{text}),...(url&&{url})});
-    else{await navigator.clipboard.writeText([text,url].filter(Boolean).join(' '));notice(text?'Message copié, prêt à coller.':'Lien copié.')}
-  }catch(e){if(e.name!=='AbortError')prompt('Copie ce texte :',[text,url].filter(Boolean).join(' '))}
+    if(navigator.share)await navigator.share({url});
+    else{await navigator.clipboard.writeText(url);notice('Lien copié.')}
+  }catch(e){if(e.name!=='AbortError')prompt('Copie ce lien :',url)}
 }
-function goNow(f,url){
-  const end=new Date(Date.now()+15*60000);
-  share(url,false,`${f.name}, je viens d’entrer à Basic-Fit. Scanne ton QR avant ${pad(end.getHours())}:${pad(end.getMinutes())}.`);
-}
-$('invitenow').onclick=()=>{
-  if(invite)return share(invite,false,'Inscris-toi avec ce lien pour venir t’entraîner avec moi à Basic-Fit :');
-  $('mylink').open=true;$('mylink').scrollIntoView({behavior:'smooth'});
-};
-$('generate').onclick=()=>{
-  const url=inviteUrl($('invite').value);
-  if(!url)return notice('Utilise le lien d’inscription HTTPS donné par Basic-Fit (member.basic-fit.com/friends/…), pas une adresse de connexion.');
-  state.invites[account()]=url;$('invite').value='';if(save())notice('Lien enregistré. Tu peux inviter tes amis.');render();
-};
-$('change').onclick=()=>{$('setup').hidden=false;$('output').hidden=true;$('invite').value=invite};
-$('copy').onclick=()=>share(invite,true);
 $('public').onclick=()=>share(base);
 
 // -- QR d'entrée : même format GM2 que l'application officielle, calculé ici.
@@ -235,7 +236,7 @@ async function drawQr(){
   const p=state.profile,box=$('qrbox'),info=$('qrinfo'),meta=$('qrmeta'),tools=$('qrtools'),time=$('qrtime');
   $('qrimport').hidden=!!(p&&p.card&&p.device);
   if(!p||!p.card||!p.device){
-    box.replaceChildren();info.hidden=false;info.textContent='Importe ton lien privé pour afficher ton QR d’entrée. Il est calculé sur cet appareil, sans serveur.';
+    box.replaceChildren();info.hidden=false;info.textContent=iphone&&standalone?'Ton compte n’a pas suivi depuis Safari. Colle ton lien privé une fois : l’icône le gardera.':'Importe ton lien privé pour afficher ton QR d’entrée. Il est calculé sur cet appareil, sans serveur.';
     meta.hidden=true;tools.hidden=true;time.hidden=true;return;
   }
   info.hidden=true;meta.hidden=false;tools.hidden=false;
@@ -291,7 +292,7 @@ for(const name of ['fullscreenchange','webkitfullscreenchange'])document.addEven
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&qrFull)setFull(false)});
 // Deux onglets ouverts : l'un ne doit pas écraser les ajouts de l'autre.
 window.addEventListener('storage',e=>{if(e.key===store||e.key===null){state=read();render()}});
-render();tab('qr');if(startNotice)notice(startNotice);readHash();
+render();tab('qr');if(startNotice)notice(startNotice);readHash();keepForIcon();
 if('serviceWorker' in navigator){
   if(navigator.serviceWorker.controller)navigator.serviceWorker.addEventListener('controllerchange',
     ()=>notice('Nouvelle version prête : ferme puis rouvre Basic Easy.'));

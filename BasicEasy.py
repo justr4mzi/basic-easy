@@ -49,6 +49,7 @@ class App:
         self.root, self.profiles = root, profiles
         self.current = profiles[0] if profiles else None
         self.busy = False
+        self.view = 'account'  # ou 'friends' : la catégorie « Ajouter des amis »
         self.receive = self.browser = self.watching = None  # connexion ou page Amis en cours
         self.events = queue.Queue()
         root.title(f'{NAME} {core.VERSION}')
@@ -111,7 +112,7 @@ class App:
 
     def select(self, p):
         if not self.busy:
-            self.current = p
+            self.current, self.view = p, 'account'
             self.show()
 
     def add(self):
@@ -123,7 +124,7 @@ class App:
         name = name.strip()[:20]
         if any(p['label'].casefold() == name.casefold() for p in self.profiles):
             return messagebox.showwarning(NAME, 'Ce nom existe déjà.')
-        self.current = {'label': name, 'key': secrets.token_hex(32)}
+        self.current, self.view = {'label': name, 'key': secrets.token_hex(32)}, 'account'
         self.login()  # enregistré seulement quand la connexion est validée
 
     def cancel(self, note=''):
@@ -153,8 +154,10 @@ class App:
         if self.profiles:
             label(self.side, 'Comptes', 9, MUTE).pack(anchor='w', padx=18, pady=(0, 4))
         self.names = tk.Listbox(self.side, bg=SIDE, fg=INK, font=('Segoe UI', 11), bd=0, highlightthickness=0,
-                                selectbackground=PICKED, selectforeground=INK, activestyle='none', exportselection=False)
-        self.names.pack(fill='both', expand=True, padx=8)
+                                selectbackground=PICKED, selectforeground=INK, activestyle='none', exportselection=False, height=min(len(self.profiles), 10) or 1)
+        self.names.pack(fill='x', padx=8)
+        if self.current and 'data' in self.current:
+            button(self.side, 'Ajouter des amis', self.open_friends, 'main' if self.view == 'friends' else 'plain').pack(fill='x', padx=12, pady=16)
         for i, p in enumerate(self.profiles):
             self.names.insert('end', '  '+p['label'])
             if p is self.current:
@@ -162,13 +165,15 @@ class App:
                 self.names.see(i)
         self.names.bind('<<ListboxSelect>>', lambda e: self.select(self.profiles[self.names.curselection()[0]]) if self.names.curselection() and not self.busy else None)
         p = self.current
-        self.line(p['label'] if p else 'Bienvenue', 20, INK, True)
+        self.line('Bienvenue' if not p else 'Ajouter des amis' if self.view == 'friends' else p['label'], 20, INK, True)
         if note:
             self.line(note, 10, ACCENT, True)
         if not p:
             self.line('Ajoute ton compte Basic-Fit pour retrouver tes visites et ton QR d’entrée sur ton téléphone.')
             self.line('Tu te connectes sur le site de Basic-Fit, dans une fenêtre privée. L’application ne voit jamais ton mot de passe.')
             button(self.page, 'Ajouter mon compte', self.add, 'main').pack(anchor='w', pady=14)
+        elif 'data' in p and self.view == 'friends':
+            self.friends_page(p)
         elif 'data' in p:
             self.account(p)
         else:
@@ -192,13 +197,11 @@ class App:
             state = 'Indisponible', RED
         self.fact(table, 'QR d’entrée', *state)
         self.fact(table, 'Visites', str(len(d['visits'])))
-        self.fact(table, 'Amis', str(len(p.get('friends', []))) if p.get('invite') else 'Actualise pour les récupérer')
         self.fact(table, 'Dernière mise à jour', f'{when[8:10]}/{when[5:7]}/{when[:4]} à {when[11:16]}')
         if state[0] != 'Prêt':
             self.line('Le portique peut refuser ton QR. Actualise pour réessayer l’activation.', 10, state[1])
         actions = self.row(14)
         button(actions, 'Actualiser', lambda: self.run('sync'), 'main').pack(side='left', padx=(0, 8))
-        button(actions, 'Mes amis', self.friends).pack(side='left', padx=(0, 8))
         button(actions, 'Se reconnecter', self.login).pack(side='left')
 
         self.line('Lien pour ton téléphone', 12, INK, True)
@@ -209,13 +212,7 @@ class App:
         field.insert(0, url)
         field.configure(state='readonly')
 
-        def copy():
-            self.root.clipboard_clear()
-            self.root.clipboard_append(url)
-            copy_btn.set_text('Copié')
-
-        copy_btn = button(share, 'Copier le lien', copy)
-        copy_btn.pack(side='right', padx=(8, 0))
+        self.copier(share, 'Copier le lien', url).pack(side='right', padx=(8, 0))
         field.pack(side='left', fill='both', expand=True)
         self.line('Il donne accès à ton carnet et à ton QR : garde-le pour toi. '
                   + ('Il reste le même après chaque mise à jour.' if p.get('gist')
@@ -259,7 +256,7 @@ class App:
 
     def enable(self):
         if messagebox.askyesno('Synchronisation facultative',
-            'Envoyer le prénom, la formule, le club, le numéro de carte, l’identifiant d’appareil (qui sert à créer ton QR), ton lien d’inscription, la liste de tes amis (nom et lien de leur QR) et les visites, chiffrés, à un Gist GitHub non répertorié ? '
+            'Envoyer le prénom, la formule, le club, le numéro de carte, l’identifiant d’appareil (qui sert à créer ton QR) et les visites, chiffrés, à un Gist GitHub non répertorié ? '
             'Le Gist reste accessible par son adresse. La clé de lecture est dans le lien privé. '
             'Les identifiants de connexion restent sur ce PC. GitHub CLI doit être connecté.'):
             self.run('publish')
@@ -335,6 +332,55 @@ class App:
                 self.events.put(lambda: messagebox.showerror(NAME, 'Edge ou Chrome est requis pour la fenêtre privée.'))
         threading.Thread(target=open_window, daemon=True).start()
 
+    def open_friends(self):
+        if self.busy:
+            return
+        self.view = 'friends'
+        self.show()
+        if not self.current.get('invite'):
+            self.run('friends')
+
+    def friends_page(self, p):
+        """Catégorie « Ajouter des amis » : lien à envoyer et liste officielle."""
+        self.line('Compte : ' + p['label'], 11)
+        if not p.get('invite'):
+            self.line('Ton lien d’inscription n’a pas encore été récupéré.', 10, WARN)
+            button(self.page, 'Récupérer mon lien', lambda: self.run('friends'), 'main').pack(anchor='w', pady=12)
+            return
+        self.line('Inviter un ami', 12, INK, True)
+        self.line('Colle l’invitation dans un message. Ton ami s’inscrit chez Basic-Fit et reçoit son propre QR, '
+                  'à scanner dans les 15 minutes après ton entrée.')
+        self.copier(self.row(6), 'Copier l’invitation',
+                    'Inscris-toi avec ce lien pour venir t’entraîner avec moi à Basic-Fit : ' + p['invite'], 'main').pack(side='left')
+        self.line('Mes amis', 12, INK, True)
+        friends = p.get('friends', [])
+        table = tk.Frame(self.page, bg=PAPER)
+        table.pack(fill='x', pady=(2, 0))
+        for f in friends[:8]:
+            row = tk.Frame(table, bg=PAPER)
+            row.pack(fill='x')
+            label(row, f['name'], 11, INK).pack(side='left', pady=8)
+            if f.get('link'):
+                self.copier(row, 'Copier son QR', f"{f['name']}, voici ton QR pour entrer avec moi à Basic-Fit : {f['link']}").pack(side='right', pady=4)
+            else:
+                label(row, 'Inscrit', 10, MUTE).pack(side='right')
+            tk.Frame(table, bg=LINE, height=1).pack(fill='x')
+        if len(friends) > 8:
+            self.line(f'Et {len(friends) - 8} autres, visibles avec « Gérer sur Basic-Fit ».')
+        if not friends:
+            self.line('Aucun ami inscrit pour l’instant. Après son inscription, clique sur « Actualiser la liste ».')
+        actions = self.row(12)
+        button(actions, 'Actualiser la liste', lambda: self.run('friends')).pack(side='left', padx=(0, 8))
+        button(actions, 'Gérer sur Basic-Fit', self.friends).pack(side='left')
+
+    def copier(self, parent, text, value, kind='plain'):
+        def copy():
+            self.root.clipboard_clear()
+            self.root.clipboard_append(value)
+            made.set_text('Copié')
+        made = button(parent, text, copy, kind)
+        return made
+
     def friends(self):
         """Ouvre la page Amis officielle et suit la liste tant que la fenêtre reste ouverte."""
         if self.busy:
@@ -348,7 +394,7 @@ class App:
                 return
             for w in self.page.winfo_children():
                 w.destroy()
-            self.line('Mes amis', 20, INK, True)
+            self.line('Gérer mes amis', 20, INK, True)
             self.line('La page Amis de Basic-Fit s’ouvre dans une fenêtre privée, avec ta session. '
                       'Ajoute ou supprime un ami là-bas : la liste ci-dessous suit toute seule.', 11)
             table = tk.Frame(self.page, bg=PAPER)
@@ -365,9 +411,7 @@ class App:
             if self.watching is not token:
                 return
             changed = before != (p.get('invite'), p.get('friends'))
-            self.show(note or ('Liste d’amis à jour.' + ('' if p.get('gist') else ' Recopie le lien ci-dessous sur ton téléphone.') if changed else ''))
-            if changed and p.get('gist'):
-                self.run('publish')
+            self.show(note or ('Liste d’amis à jour.' if changed else ''))
 
         self.watching = token
         draw()
@@ -403,7 +447,8 @@ class App:
             w.destroy()
         self.line(p['label'], 20, INK, True)
         self.wait('Mise à jour en cours')
-        if action == 'sync':
+        with_friends = action == 'friends' or (action == 'sync' and not p.get('invite'))
+        if with_friends:
             self.line('Une fenêtre privée s’ouvre puis se referme toute seule pour récupérer ta liste d’amis. Laisse-la faire.')
 
         def work():
@@ -411,17 +456,22 @@ class App:
             try:
                 if action == 'sync':
                     asyncio.run(asyncio.wait_for(core.sync(p, self.save, grant), timeout=80))
+                if with_friends:
                     try:
                         found = asyncio.run(asyncio.wait_for(core.friends(p, self.save), timeout=70))
+                    except BasicFitAuthError:
+                        raise
                     except Exception:
                         found = False
-                    if not found:  # la liste précédente est conservée
-                        result = 'Mise à jour terminée, sauf la liste d’amis. Réessaie avec « Actualiser ».'
+                    if action == 'friends':
+                        result = 'Liste d’amis à jour.' if found else 'Liste d’amis indisponible. Réessaie plus tard.'
+                    elif not found:
+                        result = 'Mise à jour terminée, sauf tes amis. Réessaie depuis « Ajouter des amis ».'
                 if action == 'renew':
                     asyncio.run(asyncio.wait_for(core.renew(p, self.save), timeout=80))
                 if action == 'revoke':
                     core.revoke(p)
-                elif action == 'publish' or p.get('gist'):
+                elif action == 'publish' or (p.get('gist') and action != 'friends'):
                     core.publish(p)
                 self.save()
             except BasicFitAuthError:

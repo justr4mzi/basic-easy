@@ -13,25 +13,29 @@ class El{
   constructor(tag,hidden=false){Object.assign(this,{tag,hidden,children:[],style:{},dataset:{},value:'',textContent:'',attrs:{}});
     const set=new Set();this.classList={toggle:(c,on)=>on?set.add(c):set.delete(c),remove:c=>set.delete(c),contains:c=>set.has(c)}}
   append(...x){this.children.push(...x)} replaceChildren(...x){this.children=x} add(x){this.children.push(x)}
-  setAttribute(k,v){this.attrs[k]=v} scrollIntoView(){} showModal(){} close(){}
+  addEventListener(n,f){this['on'+n]=f} setAttribute(k,v){this.attrs[k]=v} scrollIntoView(){} showModal(){} close(){}
   get selectedIndex(){return 0} set selectedIndex(v){}
 }
-function page({stored=null,full=false,answer=true}={}){
+function page({stored=null,full=false,answer=true,iphone=false,standalone=false,jar=new Map(),hash=''}={}){
   const ids={},data=new Map(stored===null?[]:[['basiceasy.v1',stored]]),docEvents={},winEvents={},locks=[];
   for(const [,tag,id] of html.matchAll(/<(\w+)[^>]*\bid="([^"]+)"/g))ids[id]=new El(tag);
-  const sections=['home','qr','friend','settings'].map(id=>{const e=ids[id];e.id=id;e.hidden=id!=='qr';return e});
+  const sections=['home','qr','settings'].map(id=>{const e=ids[id];e.id=id;e.hidden=id!=='qr';return e});
   const box={full};
-  const document={hidden:false,body:new El('body'),getElementById:id=>{assert.ok(ids[id],'id absent de index.html : '+id);return ids[id]},
+  const location={href:'https://exemple.test/app/'+hash,get hash(){return new URL(this.href).hash},replace(u){this.href=u}};
+  const document={head:new El('head'),
+    get cookie(){const at=new URL(location.href).pathname;return [...jar].filter(([,c])=>at.startsWith(c.path)).map(([k,c])=>k+'='+c.value).join('; ')},
+    set cookie(t){const [,k,value,path,age]=/^(\w+)=([^;]*); path=([^;]+);.* max-age=(\d+)/.exec(t);+age?jar.set(k,{value,path}):jar.delete(k)},
+    hidden:false,body:new El('body'),getElementById:id=>{assert.ok(ids[id],'id absent de index.html : '+id);return ids[id]},
     createElement:t=>new El(t),querySelectorAll:s=>s==='section'?sections:[],addEventListener:(n,f)=>(docEvents[n]??=[]).push(f)};
   const window={scrollTo(){},addEventListener:(n,f)=>(winEvents[n]??=[]).push(f)};
-  const ctx=vm.createContext({document,window,console,URL,Blob,Response,TextEncoder,DecompressionStream,Uint8Array,crypto,atob,AbortSignal,
+  const ctx=vm.createContext({document,window,console,URL,Blob,Response,TextEncoder,DecompressionStream,Uint8Array,TextDecoder,crypto,atob,btoa,AbortSignal,
     setTimeout:()=>0,clearTimeout(){},setInterval:(f,ms)=>{box.every=ms;return 1},clearInterval(){},confirm:()=>answer,prompt(){},matchMedia:()=>({matches:false}),
-    history:{replaceState(){}},location:{href:'https://exemple.test/app/',hash:''},fetch:async()=>{throw Error('réseau coupé')},
+    history:{replaceState(a,b,u){location.href=new URL(u,location.href).href}},location,fetch:async()=>{throw Error('réseau coupé')},
     Option:class{constructor(t,v){this.text=t;this.value=v}},
-    navigator:{onLine:true,wakeLock:{request:async()=>{const l={released:false,release(){this.released=true}};locks.push(l);return l}}},
+    navigator:{onLine:true,standalone,userAgent:iphone?'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)':'',wakeLock:{request:async()=>{const l={released:false,release(){this.released=true}};locks.push(l);return l}}},
     localStorage:{getItem:k=>data.get(k)??null,setItem:(k,v)=>{if(box.full)throw Error('plein');data.set(k,v)},removeItem:k=>data.delete(k)}});
   vm.runInContext(code,ctx);
-  return {ids,data,locks,document,box,run:s=>vm.runInContext(s,ctx),
+  return {jar,location,ids,data,locks,document,box,run:s=>vm.runInContext(s,ctx),
     state:()=>JSON.parse(vm.runInContext('JSON.stringify(state)',ctx)),
     fire:(n,e={})=>(docEvents[n]||[]).forEach(f=>f(e)),fireWin:(n,e={})=>(winEvents[n]||[]).forEach(f=>f(e))};
 }
@@ -87,28 +91,34 @@ test('la page s’ouvre sur le QR, renouvelé toutes les 5 secondes',async()=>{
   assert.match(p.ids.qrbox.innerHTML,/^<svg/);assert.equal(p.ids.qrimport.hidden,true);assert.equal(p.box.every,5000);
   await open(p,profile('V2'));assert.equal(p.ids.qr.hidden,false);
 });
-test('inviter un ami et suivre la liste officielle',async()=>{
-  const site='https://member.basic-fit.com/friends/fr-FR/',url=site+'register/ABCD1234',sent=[];
-  const p=page();p.run('navigator').share=async m=>{sent.push(m)};
-  await open(p,profile('V1'));p.ids.invitenow.onclick();assert.equal(p.ids.mylink.open,true);assert.equal(sent.length,0);
-  await open(p,{...profile('V1'),invite:url,friends:[{id:'1',name:'Léa Test',link:site+'visit/XYZ'},{id:'2',name:'Max',link:'javascript:alert(1)'},null]});
-  assert.equal(p.ids.output.hidden,false);assert.match(p.ids.inviteqr.innerHTML,/^<svg/);
-  p.ids.invitenow.onclick();await wait();assert.equal(sent[0].url,url);
-  const [lea,max]=p.ids.friends.children,buttons=e=>e.children[1].children;
-  assert.equal(p.ids.friends.children.length,2);assert.equal(buttons(lea).length,2);assert.equal(buttons(max).length,1);
-  buttons(lea)[0].onclick();await wait();assert.equal(sent[1].url,site+'visit/XYZ');assert.match(sent[1].text,/Léa Test.*avant \d\d:\d\d/);
-  buttons(max)[0].onclick();await wait();assert.equal(sent[2].url,undefined);
-  await open(p,profile('V2'));assert.equal(p.ids.friends.children.length,1);assert.equal(p.ids.output.hidden,true);
-  await open(p,{...profile('V2'),invite:'javascript:alert(1)'});assert.equal(p.ids.output.hidden,true);
+test('les amis ne figurent plus sur le site',async()=>{
+  const p=page({iphone:true});await open(p,{...profile('V1'),invite:'https://member.basic-fit.com/friends/x',friends:[{id:'1',name:'Léa'}]});
+  assert.ok(!/data-tab="friend"|Inviter/.test(html));
+  const kept=JSON.parse(Buffer.from(p.run('packet(60)'),'base64url').toString());
+  assert.equal(kept.p.card,'V1');assert.equal(kept.p.friends,undefined);assert.equal(kept.p.invite,undefined);
 });
-test('le lien d’inscription collé à la main est vérifié et gardé',async()=>{
-  const p=page(),url='https://member.basic-fit.com/friends/fr-FR/register/ABCD1234';
-  for(const bad of ['https://login.basic-fit.com/x','https://my.basic-fit.com/sso?token=x','https://basic-fit.com.exemple.fr/friends/x','http://member.basic-fit.com/friends/x']){
-    p.ids.invite.value=bad;p.ids.generate.onclick();assert.equal(p.ids.output.hidden,true,bad);
-  }
-  p.ids.invite.value=url;p.ids.generate.onclick();
-  await open(p,profile('V1'));assert.equal(p.ids.output.hidden,false);
-  assert.equal(page({stored:p.data.get('basiceasy.v1')}).ids.output.hidden,false);
+test('iPhone : l’icône de l’écran d’accueil garde le compte',async()=>{
+  const safari=page({iphone:true});await open(safari,{...profile('V1',[['2026-12-01','10:00','Lyon']]),name:'Léa'});
+  assert.equal(safari.document.head.children.length,0);       // pas de manifeste sur iPhone
+  await wait();const address=safari.location.hash;assert.match(address,/^#k\.[\w-]{43}$/);
+  assert.ok(!Buffer.from([...safari.jar][0][1].value,'base64url').toString().includes('V1')); // illisible sans la clé
+  assert.equal(page({iphone:true,hash:address}).state().profile,null);                        // lien partagé à un ami : vide
+  const direct=page({iphone:true,standalone:true,hash:address,jar:new Map(safari.jar)});await wait(30);   // Partager, sans « Installer »
+  assert.equal(direct.state().profile.card,'V1');assert.equal(direct.state().profile.name,'Léa');
+  assert.match(direct.ids.qrbox.innerHTML,/^<svg/);
+  assert.equal(direct.location.href,'https://exemple.test/app/');
+  safari.ids.install.onclick();const hash=safari.location.hash;assert.match(hash,/^#i\./);
+  safari.ids.help.onclose();await wait();assert.equal(safari.location.hash,address);
+  const icon=page({iphone:true,standalone:true,hash});await wait();
+  assert.equal(icon.state().profile.visits.length,1);assert.equal(icon.location.hash,'');
+  const later=page({iphone:true,standalone:true,hash,stored:JSON.stringify({profile:profile('V2')})});
+  assert.equal(later.state().profile.card,'V2');              // l'icône n'écrase pas des données plus récentes
+  assert.equal(page({iphone:true,standalone:true,hash:'#i.abc'}).state().profile,null);
+  safari.ids.clean.onclick();assert.equal(safari.jar.size,0);
+});
+test('hors iPhone : ni cookie ni compte dans l’adresse',async()=>{
+  const p=page();await open(p,profile('V1'));p.ids.install.onclick();
+  assert.equal(p.jar.size,0);assert.equal(p.location.hash,'');assert.equal(p.document.head.children.length,1);
 });
 test('QR au format GM2',async()=>{
   const p=page();p.run('Date.now=()=>1762457896000;qrGuid="QVV"');

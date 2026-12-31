@@ -22,7 +22,7 @@
 | **Plusieurs comptes** | Un profil par compte sur le PC ; chaque compte garde sa propre liste d'amis |
 | **Lien privé** | Transfère ton carnet chiffré du PC au téléphone |
 | **Synchronisation** | Facultative, par un Gist GitHub chiffré : le lien reste le même après chaque mise à jour |
-| **Mes amis** | Ton lien d'inscription et ta liste d'amis Basic-Fit sont récupérés tout seuls ; tu invites et tu renvoies leur QR depuis le téléphone |
+| **Ajouter des amis** | Dans l'application Windows : ton invitation Basic-Fit prête à envoyer et ta liste d'amis, récupérées toutes seules |
 | **Hors ligne** | Une fois installée, la page fonctionne avec les dernières données importées |
 
 ## Démarrage
@@ -37,7 +37,7 @@
 ### 2. Sur le téléphone
 
 1. Ouvre le lien dans Safari (iPhone) ou Chrome (Android).
-2. Touche **Installer** pour ajouter la page à l'écran d'accueil.
+2. Une fois ton QR affiché, touche **Installer** et ajoute la page à l'écran d'accueil : ton compte passe dans l'icône.
 3. Ouvre l'icône : ton QR s'affiche directement, en grand.
 
 Si le carnet est vide après l'installation, colle ton lien dans **Compte → Importer**.
@@ -60,12 +60,11 @@ Basic-Fit limite le nombre de changements d'appareil : n'utilise **Renouveler l'
 
 ## Inviter un ami
 
-1. Sur le PC, connecte-toi ou clique sur **Actualiser** : une fenêtre privée s'ouvre et se referme toute seule, le temps de lire ton lien d'inscription et ta liste d'amis sur la page officielle.
-2. Importe ton lien privé sur ton téléphone. Avec **Garder le même lien avec GitHub**, tu ne le fais qu'une fois.
-3. Dans l'onglet **Inviter**, touche **Inviter un ami** et envoie le lien. Ton ami s'inscrit sur le site de Basic-Fit et reçoit son QR.
-4. Après une nouvelle actualisation sur le PC, il apparaît dans **Mes amis**. **On y va** lui envoie son QR avec l'heure limite : il doit le scanner dans les 15 minutes après ton passage.
+Tout se passe dans l'application Windows, catégorie **Ajouter des amis** :
 
-Sur le PC, **Mes amis** ouvre la page officielle pour ajouter ou supprimer un ami. Sans PC, tu peux coller le lien d'inscription à la main dans l'onglet **Inviter**.
+1. **Copier l'invitation**, puis colle-la dans un message. Le lien est récupéré tout seul sur la page officielle, dans une fenêtre privée qui se referme.
+2. Ton ami s'inscrit chez Basic-Fit et reçoit son propre QR. Il le scanne dans les 15 minutes après ton entrée.
+3. **Actualiser la liste** affiche les amis inscrits, avec **Copier son QR** pour le leur renvoyer. **Gérer sur Basic-Fit** ouvre la page officielle, pour en supprimer un par exemple.
 
 Ultimate : un ami à chaque séance. Premium : un ami par semaine, ou à chaque séance si tu t'es inscrit avant le 17 décembre 2024. À partir de 16 ans, avec l'accord des parents au club jusqu'à 18 ans. Vérifie les conditions de ton contrat.
 
@@ -74,7 +73,7 @@ Ultimate : un ami à chaque séance. Premium : un ami par semaine, ou à chaque 
 - **Mot de passe** : saisi uniquement sur le site de Basic-Fit, jamais dans l'application.
 - **Retour de connexion** : pendant la connexion seulement, Windows associe l'adresse `com.basicfit.trainingapp:` à Basic Easy. L'association est retirée juste après.
 - **Sur le PC** : les jetons de connexion et les profils sont chiffrés avec ton compte Windows (DPAPI), dans `%LOCALAPPDATA%\BasicEasy`.
-- **Dans le lien** : prénom, formule, club, date d'abonnement, numéro de carte, identifiant d'appareil, lien d'inscription, liste d'amis (nom et lien de leur QR) et visites, chiffrés en AES-GCM. Aucun jeton de connexion.
+- **Dans le lien** : prénom, formule, club, date d'abonnement, numéro de carte, identifiant d'appareil et visites, chiffrés en AES-GCM. Aucun jeton de connexion.
 - **La clé** se trouve après le `#` du lien : le navigateur ne l'envoie pas au serveur.
 - **Sur le téléphone** : les données restent dans le stockage du navigateur. **Effacer sur cet appareil** les supprime, sans révoquer les liens déjà envoyés.
 - **Couper le lien synchronisé** supprime le Gist. Une copie déjà téléchargée reste lisible et son QR utilisable ; **Renouveler l'accès QR** sert à le bloquer.

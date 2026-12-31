@@ -1,9 +1,11 @@
 import asyncio
 import base64
+import gc
 import gzip
 import json
 import secrets
 import tempfile
+import threading
 import tkinter as tk
 import unittest
 import uuid
@@ -326,10 +328,11 @@ class Friends(unittest.TestCase):
             self.assertTrue(asyncio.run(core.friends(profile, saved)))
         self.assertNotIn('secret', str(start.call_args))  # le jeton ne passe pas par la ligne de commande
         process.terminate.assert_called_once()
-        self.assertEqual(profile['data']['friends'], [
+        self.assertEqual(profile['friends'], [
             {'id': 'a1', 'name': 'Léa Test', 'link': 'https://member.basic-fit.com/friends/v/1'},
             {'id': 'b/2', 'name': 'Max', 'link': ''}])
-        self.assertTrue(profile['data']['invite'].endswith('/register/ABCD1234'))
+        self.assertTrue(profile['invite'].endswith('/register/ABCD1234'))
+        self.assertEqual(profile['data'], {})
         saved.assert_called_once()
 
 
@@ -337,11 +340,20 @@ class Window(unittest.TestCase):
     """L'interface réelle, avec des données fictives et sans rien enregistrer."""
     def setUp(self):
         self.root = tk.Tk()
-        self.addCleanup(self.root.destroy)
+        self.addCleanup(self.close_window)
         for target, name in ((core, 'save'), (core, 'private_browser'), (core, 'listen'), (core, 'unlisten'), (core, 'take_return')):
             p = patch.object(target, name)
             setattr(self, name, p.start())
             self.addCleanup(p.stop)
+
+    def close_window(self):
+        # Tk doit être libéré par le fil principal, jamais par un fil de travail encore actif.
+        for thread in threading.enumerate():
+            if thread is not threading.current_thread() and thread.daemon:
+                thread.join(5)
+        self.root.destroy()
+        self.root = None
+        gc.collect()
 
     def texts(self, widget):
         found = [widget.cget('text')] if isinstance(widget, (tk.Label, tk.Button)) else []
@@ -392,9 +404,11 @@ class Window(unittest.TestCase):
             app.friends()
             app.events.get(timeout=5)()
             self.assertIn('Léa Test', self.texts(app.page))
+            app.view = 'friends'
             app.events.get(timeout=5)()
         self.assertIsNone(app.watching)
         self.assertTrue(any('Liste d’amis à jour' in t for t in self.texts(app.page)))
+        self.assertIn('Copier l’invitation', self.texts(app.page))
 
     def test_sync_survives_friends_failure(self):
         data = dict(name='A', plan='', club='', visits=[], updated='2026-12-31T10:00:00', card='V0', device='J0')
@@ -405,7 +419,40 @@ class Window(unittest.TestCase):
             app.events.get(timeout=5)()
         self.assertFalse(app.busy)
         self.assertEqual(len(p['friends']), 1)
-        self.assertTrue(any('sauf la liste d’amis' in t for t in self.texts(app.page)))
+        self.assertTrue(any('sauf tes amis' in t for t in self.texts(app.page)))
+
+    def test_friends_category(self):
+        data = dict(name='A', plan='', club='', visits=[], updated='2026-12-31T10:00:00', card='V0', device='J0')
+        p = dict(label='Test', key='00' * 32, qr='active', data=data, gist='a' * 32)
+        app = BasicEasy.App(self.root, [p])
+
+        async def fake(profile, persist):
+            profile.update(invite='https://member.basic-fit.com/friends/x', friends=[
+                dict(id='1', name='Léa Test', link='https://member.basic-fit.com/friends/v/1'), dict(id='2', name='Max', link='')])
+            return True
+
+        with patch.object(core, 'friends', fake), patch.object(core, 'publish') as publish:
+            app.open_friends()  # premier passage : le lien est récupéré tout seul
+            app.events.get(timeout=5)()
+        publish.assert_not_called()
+        texts = self.texts(app.page)
+        self.assertEqual([texts.count(t) for t in ('Copier l’invitation', 'Copier son QR', 'Léa Test', 'Max')], [1, 1, 1, 1])
+        self.root.update()
+        self.assertGreaterEqual(app.page.winfo_height(), app.page.winfo_reqheight())
+        app.select(p)
+        self.assertNotIn('Copier l’invitation', self.texts(app.page))
+
+    def test_friends_stay_out_of_the_link(self):
+        p = dict(key='11' * 32, data=dict(card='V0', invite='secret', friends=[dict(name='Léa')]))
+        raw = base64.urlsafe_b64decode(core.bundle(p) + '==')
+        clear = json.loads(gzip.decompress(AESGCM(bytes.fromhex(p['key'])).decrypt(raw[:12], raw[12:], None)))
+        self.assertEqual(clear, {'card': 'V0'})
+
+    def test_private_folder_is_removed(self):
+        with core.private_folder() as folder:
+            held = open(Path(folder) / 'verrou', 'w')
+            threading.Timer(.6, held.close).start()  # le navigateur garde un fichier ouvert un instant
+        self.assertFalse(Path(folder).exists())
 
     def test_cancelled_account_is_not_saved(self):
         app = BasicEasy.App(self.root, [])

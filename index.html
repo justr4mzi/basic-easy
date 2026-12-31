@@ -7,7 +7,8 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Basic Easy</title>
-<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Basic Easy">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="app.css">
@@ -17,7 +18,7 @@
 <header><div class="wrap"><img src="icon-192.png" width="38" alt="">Basic Easy<button id="install">Installer</button></div></header>
 <main class="wrap">
 <div role="status" id="status" hidden></div>
-<nav><button data-tab="qr" aria-pressed="true">Mon QR</button><button data-tab="friend">Inviter</button><button data-tab="home">Aperçu</button><button data-tab="settings">Compte</button></nav>
+<nav><button data-tab="qr" aria-pressed="true">Mon QR</button><button data-tab="home">Aperçu</button><button data-tab="settings">Compte</button></nav>
 <section id="home" hidden>
 <article class="hero">
 <span id="plan">Mon carnet</span>
@@ -42,23 +43,6 @@
 </article>
 <article><h2>Comment ça marche</h2><p>Basic-Fit accepte le QR de l’application officielle. Ici, le même code est recalculé localement toutes les 5 secondes à partir de ton numéro de carte et de l’identifiant d’appareil contenus dans ton lien privé.</p><p>Présente l’écran au portique comme le QR de l’application. Si le portique refuse, vérifie que l’heure de ton téléphone est automatique, puis réessaie. Un seul appareil peut être actif à la fois : si tu utilises le QR de l’application officielle, réactualise depuis le PC pour reprendre la main.</p></article>
 </section>
-<section id="friend" hidden>
-<h1>Inviter un ami</h1>
-<article><button class="wide" id="invitenow">Inviter un ami</button><p id="friendhint"></p></article>
-<article><h2>Mes amis</h2><div id="friends"></div></article>
-<article><details id="mylink"><summary>Mon lien d’inscription</summary>
-<div id="output" hidden><p>Ton ami peut scanner ce QR pour s’inscrire. Ce n’est pas un QR d’entrée.</p><div id="inviteqr"></div>
-<div class="actions"><button id="copy">Copier le lien</button><a class="primary" id="fill" target="_blank" rel="noopener noreferrer">Remplir avec mon ami ↗</a><button id="change">Changer de lien</button></div></div>
-<div id="setup"><p>Sur ton PC, clique sur <b>Actualiser</b> dans Basic Easy, puis importe ton lien privé ici : le lien d’inscription arrive avec. Sans PC, copie-le depuis Mon Basic-Fit (Amis, Ajouter un ami, Partager le lien).</p>
-<p><a href="https://my.basic-fit.com/friends" target="_blank" rel="noopener noreferrer">Ouvrir Mon Basic-Fit ↗</a></p>
-<label>Lien d’inscription Basic-Fit<input id="invite" type="url" autocomplete="off" placeholder="https://member.basic-fit.com/friends/…"></label>
-<button class="primary" id="generate">Enregistrer mon lien</button></div>
-<p id="rules"></p></details></article>
-<article><details><summary>Comment ton ami entre</summary>
-<p>Basic-Fit fournit à ton ami son QR personnel : il ne change pas tant qu’il figure dans ta liste d’amis. Au club, tu entres d’abord, puis ton ami scanne son QR dans les 15 minutes qui suivent ton passage.</p>
-<p>À partir de 16 ans ; de 16 à 18 ans, accord des parents au club. Ton ami n’a pas besoin d’abonnement.</p>
-<p><a href="https://www.basic-fit.com/fr-fr/invite-un-ami" target="_blank" rel="noopener noreferrer">Conditions en France ↗</a></p></details></article>
-</section>
 <section id="settings" hidden><h1>Mon compte</h1>
 <article><h2>Mon abonnement</h2><p id="details"></p><button id="sync" hidden>Actualiser</button>
 <p><a href="https://my.basic-fit.com/" target="_blank" rel="noopener noreferrer">Gérer sur Mon Basic-Fit ↗</a></p>
@@ -69,7 +53,7 @@
 <button id="clean">Effacer sur cet appareil</button></article>
 <article><h2>Partager l’application</h2><p>Ce lien ouvre l’application vide, sans ton historique.</p><button id="public">Partager Basic Easy</button></article>
 </section>
-<footer>Basic Easy · Outil indépendant de Basic-Fit<br>QR, visites et invitations fonctionnent depuis ton lien privé.</footer>
+<footer>Basic Easy · Outil indépendant de Basic-Fit<br>Ton QR et tes visites fonctionnent depuis ton lien privé.</footer>
 </main>
-<dialog id="help"><h2>Sur ton écran d’accueil</h2><p>Sur iPhone, ouvre cette page dans Safari. Touche Partager → Sur l’écran d’accueil → Ajouter. Sur Android, choisis Installer dans le menu Chrome.</p><p>Ouvre ensuite Basic Easy depuis son icône. Si le carnet est vide, colle ton lien privé dans Compte → Importer.</p><button data-close>Compris</button></dialog>
+<dialog id="help"><h2>Sur ton écran d’accueil</h2><p>Sur iPhone, dans Safari : touche Partager → Sur l’écran d’accueil → Ajouter. Fais-le <b>pendant que ce message est affiché</b> : ton compte passe dans l’icône. Sur Android, choisis Installer dans le menu Chrome.</p><p>Si l’icône s’ouvre sans ton compte, colle ton lien privé dans Compte → Importer, une seule fois.</p><button data-close>Compris</button></dialog>
 </body></html>

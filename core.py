@@ -13,6 +13,7 @@ import tempfile
 import time
 import uuid
 import winreg
+from contextlib import contextmanager
 from datetime import datetime, date
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
@@ -28,7 +29,7 @@ SITE = 'https://justr4mzi.github.io/basic-easy/'
 ROOT = Path(os.environ['LOCALAPPDATA']) / 'BasicEasy'
 OLD_ROOT = Path(os.environ['LOCALAPPDATA']) / 'FitCarnet'
 FILE = ROOT / 'profils.dat'
-VERSION = '0.5.0'
+VERSION = '0.6.0'
 
 DEVICE_RE = re.compile(r'J[0-9a-f]{36}')
 FRIENDS_SITE = 'https://member.basic-fit.com'
@@ -70,11 +71,25 @@ def device_ids(profile, persist):
     return {'Device-Id': profile['device'], 'Secure-Device-Id': profile['secure']}
 
 
+@contextmanager
+def private_folder():
+    """Dossier du navigateur privé, effacé dès que celui-ci a fini de se fermer."""
+    folder = tempfile.mkdtemp(prefix='BasicEasy-')
+    try:
+        yield folder
+    finally:
+        for _ in range(40):
+            shutil.rmtree(folder, ignore_errors=True)
+            if not os.path.exists(folder):
+                break
+            time.sleep(.25)
+
+
 def clean_temp():
     """Efface les dossiers de navigation privée laissés par une fermeture brutale."""
     for folder in Path(tempfile.gettempdir()).glob('BasicEasy-*'):
         try:
-            if folder.is_dir() and time.time() - folder.stat().st_mtime > 86400:
+            if folder.is_dir() and time.time() - folder.stat().st_mtime > 900:
                 shutil.rmtree(folder, ignore_errors=True)
         except OSError:
             pass
@@ -162,11 +177,10 @@ def start_browser(folder, *args):
 
 
 def private_browser(url, opened=lambda process: None):
-    with tempfile.TemporaryDirectory(prefix='BasicEasy-', ignore_cleanup_errors=True) as tmp:
+    with private_folder() as tmp:
         process = start_browser(tmp, url)
         opened(process)
         process.wait()
-        time.sleep(1)  # laisse le navigateur libérer ses fichiers
 
 
 def redirect_code(value, challenge):
@@ -260,7 +274,6 @@ async def sync(profile, persist, grant=None, force=False):
         profile['data'] = dict(name=(member.name or '').split(' ')[0][:50],
                                plan=str(member.membership_type or ''), club=str(member.home_club or ''),
                                card=str(member.card_number or ''), device=profile['device'],
-                               invite=profile.get('invite', ''), friends=profile.get('friends', []),
                                since=iso_day(member.member_since), updated=datetime.now().astimezone().isoformat(),
                                visits=sorted(items, reverse=True))
         persist()
@@ -379,7 +392,7 @@ async def friends(profile, persist, opened=lambda process: None, stay=False, cha
     stay : la fenêtre reste ouverte pour gérer ses amis, et la liste est relue jusqu'à sa fermeture.
     """
     url = await friends_url(profile, persist)
-    with tempfile.TemporaryDirectory(prefix='BasicEasy-', ignore_cleanup_errors=True) as tmp:
+    with private_folder() as tmp:
         process = start_browser(tmp, '--remote-debugging-port=0', '--window-size=520,760',
                                 *([] if stay else ['--start-minimized']), 'about:blank')
         found = False
@@ -406,7 +419,6 @@ async def friends(profile, persist, opened=lambda process: None, stay=False, cha
         finally:
             if process.poll() is None:
                 process.terminate()
-            await asyncio.sleep(1)  # laisse le navigateur libérer ses fichiers
     return found
 
 
@@ -420,7 +432,6 @@ async def store_friends(profile, persist, page, rows, changed, first):
     if (invite, rows) == (profile.get('invite', ''), profile.get('friends')):
         return
     profile.update(invite=invite, friends=rows)
-    profile['data'].update(invite=invite, friends=rows)
     persist()
     changed()
 
@@ -455,7 +466,9 @@ def b64(data):
 def bundle(profile):
     key = bytes.fromhex(profile['key'])
     nonce = secrets.token_bytes(12)
-    packed = gzip.compress(json.dumps(profile['data'], separators=(',', ':'), ensure_ascii=False).encode())
+    # Les amis restent sur ce PC, même si le profil vient d'une version qui les mettait dans le lien.
+    data = {name: value for name, value in profile['data'].items() if name not in ('invite', 'friends')}
+    packed = gzip.compress(json.dumps(data, separators=(',', ':'), ensure_ascii=False).encode())
     return b64(nonce + AESGCM(key).encrypt(nonce, packed, None))
 
 
