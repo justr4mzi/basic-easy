@@ -1,0 +1,50 @@
+name: iPhone
+on:
+  push:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults: { run: { working-directory: ios } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: which xcodegen || brew install --quiet xcodegen
+      - run: xcodegen generate
+      - name: Fabrique l'IPA (non signée, SideStore s'en charge)
+        run: |
+          set -o pipefail
+          xcodebuild -project BasicEasy.xcodeproj -scheme BasicEasy -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | grep -E "error:|warning: .*App/|BUILD" 
+          mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/BasicEasy.app Payload/
+          zip -qry BasicEasy.ipa Payload && shasum -a 256 BasicEasy.ipa
+      - uses: actions/upload-artifact@v4
+        with: { name: BasicEasy-ipa, path: ios/BasicEasy.ipa, if-no-files-found: error }
+  essais:
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults: { run: { working-directory: ios } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: which xcodegen || brew install --quiet xcodegen
+      - run: xcodegen generate
+      - name: Teste sur un iPhone simulé
+        run: |
+          set -o pipefail
+          ID=$(xcrun simctl list devices available | grep -E "iPhone 1[67]( Pro)? \(" | tail -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID"
+          xcodebuild -project BasicEasy.xcodeproj -scheme BasicEasy -destination "id=$ID" -derivedDataPath build test 2>&1 \
+            | tee /tmp/essais.txt | grep -E "error:|Test Case.*(passed|failed)|LIEN_IPHONE|TEST (SUCCEEDED|FAILED)|Executed"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ecrans
+          path: |
+            /tmp/ecrans
+            /tmp/essais.txt
