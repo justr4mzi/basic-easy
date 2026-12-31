@@ -1,6 +1,7 @@
 """Basic Easy — comptes, visites et accès QR. Aucun secret OAuth dans les liens."""
 import asyncio
 import base64
+import ctypes
 import gzip
 import json
 import os
@@ -10,10 +11,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 import winreg
 from contextlib import contextmanager
+from ctypes import wintypes
 from datetime import datetime, date
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
@@ -29,7 +32,7 @@ SITE = 'https://justr4mzi.github.io/basic-easy/'
 ROOT = Path(os.environ['LOCALAPPDATA']) / 'BasicEasy'
 OLD_ROOT = Path(os.environ['LOCALAPPDATA']) / 'FitCarnet'
 FILE = ROOT / 'profils.dat'
-VERSION = '0.6.0'
+VERSION = '0.6.1'
 
 DEVICE_RE = re.compile(r'J[0-9a-f]{36}')
 FRIENDS_SITE = 'https://member.basic-fit.com'
@@ -170,10 +173,39 @@ def find_browser():
     raise FileNotFoundError('Navigateur')
 
 
-def start_browser(folder, *args):
+def start_browser(folder, *args, small=False):
     exe, flag = find_browser()
-    return subprocess.Popen([exe, flag, '--user-data-dir='+folder, '--no-first-run', '--no-default-browser-check',
-                             '--disable-sync', '--new-window', *args], creationflags=subprocess.CREATE_NO_WINDOW)
+    # Lancé depuis Téléchargements, Windows ajoute une « couche de compatibilité » dont Edge se défait
+    # en se relançant : on perdrait sa trace. On la retire donc d'avance.
+    env = {name: value for name, value in os.environ.items() if name.upper() != '__COMPAT_LAYER'}
+    process = subprocess.Popen([exe, flag, '--user-data-dir='+folder, '--no-first-run', '--no-default-browser-check',
+                             '--disable-sync', '--edge-skip-compat-layer-relaunch', '--new-window', *args],
+                            creationflags=subprocess.CREATE_NO_WINDOW, env=env)
+    if small:
+        threading.Thread(target=minimize, args=(process,), daemon=True).start()
+    return process
+
+
+def minimize(process):
+    """Réduit la fenêtre dès qu'elle apparaît : Edge ignore l'option prévue pour cela."""
+    user32, owner = ctypes.windll.user32, wintypes.DWORD()
+
+    def visit(window, _):
+        user32.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(owner))
+        if owner.value == process.pid and user32.IsWindowVisible(wintypes.HWND(window)) and not user32.IsIconic(wintypes.HWND(window)):
+            user32.ShowWindowAsync(wintypes.HWND(window), 7)  # réduite, sans prendre la main
+        return True
+
+    callback = ctypes.WINFUNCTYPE(wintypes.BOOL, ctypes.c_void_p, ctypes.c_void_p)(visit)
+    end = time.monotonic() + 4
+    while time.monotonic() < end and process.poll() is None:
+        user32.EnumWindows(callback, None)
+        time.sleep(.01)
+
+
+def browser_open(process, folder):
+    """Vrai tant que la fenêtre vit, même si le navigateur s'est relancé sous un autre processus."""
+    return process.poll() is None or (Path(folder) / 'lockfile').exists()
 
 
 def private_browser(url, opened=lambda process: None):
@@ -181,6 +213,9 @@ def private_browser(url, opened=lambda process: None):
         process = start_browser(tmp, url)
         opened(process)
         process.wait()
+        time.sleep(1)
+        while browser_open(process, tmp):
+            time.sleep(.5)
 
 
 def redirect_code(value, challenge):
@@ -371,8 +406,8 @@ class Page:
 async def debug_page(session, process, folder):
     """Adresse de pilotage de la fenêtre ouverte (locale à ce PC, port tiré au hasard)."""
     file = Path(folder) / 'DevToolsActivePort'
-    for _ in range(150):
-        if process.poll() is not None:
+    for step in range(200):
+        if step > 50 and not browser_open(process, folder):
             break
         try:
             port = int(file.read_text().split()[0])
@@ -394,7 +429,7 @@ async def friends(profile, persist, opened=lambda process: None, stay=False, cha
     url = await friends_url(profile, persist)
     with private_folder() as tmp:
         process = start_browser(tmp, '--remote-debugging-port=0', '--window-size=520,760',
-                                *([] if stay else ['--start-minimized']), 'about:blank')
+                                'about:blank', small=not stay)
         found = False
         try:
             opened(process)
@@ -414,9 +449,14 @@ async def friends(profile, persist, opened=lambda process: None, stay=False, cha
                         elif not found and not stay and time.monotonic() > limit:
                             break
                         await asyncio.sleep(8 if found else .7)
+                    await page.call('Browser.close')
         except (ConnectionError, aiohttp.ClientError):
             pass  # fenêtre fermée : on garde ce qui a été lu
         finally:
+            for _ in range(20):  # la fenêtre se ferme d'elle-même ; sinon on l'arrête
+                if stay or not browser_open(process, tmp):
+                    break
+                await asyncio.sleep(.1)
             if process.poll() is None:
                 process.terminate()
     return found

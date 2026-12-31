@@ -507,6 +507,9 @@ if __name__ == '__main__':
         assert core.start_login().authorize_url.startswith('https://login.basic-fit.com/')
         root.destroy()
         sys.exit(0)
+    if '--test-amis' in sys.argv:  # lecture réelle de la page Amis, sans rien enregistrer
+        p = next(p for p in core.load() if p.get('tokens'))
+        sys.exit(0 if asyncio.run(asyncio.wait_for(core.friends(p, lambda: None), timeout=70)) and p.get('invite') else 1)
     handle = ctypes.windll.kernel32.CreateMutexW(None, False, 'Local\\BasicEasy-Profiles')
     if ctypes.windll.kernel32.GetLastError() == 183:
         sys.exit(0)

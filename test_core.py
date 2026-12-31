@@ -448,6 +448,19 @@ class Window(unittest.TestCase):
         clear = json.loads(gzip.decompress(AESGCM(bytes.fromhex(p['key'])).decrypt(raw[:12], raw[12:], None)))
         self.assertEqual(clear, {'card': 'V0'})
 
+    def test_browser_is_followed(self):
+        with patch.dict(core.os.environ, {'__COMPAT_LAYER': 'DetectorsAppHealth'}), \
+                patch.object(core, 'find_browser', return_value=('edge', '--inprivate')), \
+                patch.object(core.subprocess, 'Popen') as popen:
+            core.start_browser('dossier', 'about:blank')
+        self.assertNotIn('__COMPAT_LAYER', popen.call_args.kwargs['env'])  # sinon Edge se relance et on le perd
+        self.assertIn('--edge-skip-compat-layer-relaunch', popen.call_args.args[0])
+        with tempfile.TemporaryDirectory() as folder:
+            gone = Mock(**{'poll.return_value': 0})
+            self.assertFalse(core.browser_open(gone, folder))
+            (Path(folder) / 'lockfile').touch()
+            self.assertTrue(core.browser_open(gone, folder))
+
     def test_private_folder_is_removed(self):
         with core.private_folder() as folder:
             held = open(Path(folder) / 'verrou', 'w')
