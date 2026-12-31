@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import uuid
 import winreg
 from contextlib import contextmanager
@@ -26,6 +27,10 @@ import aiohttp
 import pywintypes
 import win32clipboard
 import win32crypt
+# basicfit.portal ne sert qu'aux factures, jamais lues ici : l'écarter évite d'embarquer curl_cffi.
+portal = types.ModuleType('basicfit.portal')
+portal.BasicFitPortalClient = lambda auth: None
+sys.modules.setdefault('basicfit.portal', portal)
 from basicfit import (API_BASE, AuthManager, BasicFitClient, REDIRECT_URI,
                       TokenSet, parse_redirect, start_login)
 from basicfit.constants import APP_HEADERS, PORTAL_URL
@@ -36,7 +41,7 @@ ROOT = Path(os.environ['LOCALAPPDATA']) / 'BasicEasy'
 OLD_ROOT = Path(os.environ['LOCALAPPDATA']) / 'FitCarnet'
 FILE = ROOT / 'profils.dat'
 CHOICES = ROOT / 'preferences.json'
-VERSION = '1.0.1'
+VERSION = '1.0.0'
 RELEASES = 'https://github.com/justr4mzi/basic-easy/releases'
 
 DEVICE_RE = re.compile(r'J[0-9a-f]{36}')
