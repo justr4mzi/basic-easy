@@ -37,6 +37,7 @@ final class Store {
     @ObservationIgnored let vault: Vault
     @ObservationIgnored private let web = WebLogin()
     @ObservationIgnored var offline = false
+    @ObservationIgnored private var left: Date?
 
     init(vault: Vault = Vault(), session: URLSession? = nil) {
         self.vault = vault
@@ -45,7 +46,14 @@ final class Store {
         setup.httpCookieAcceptPolicy = .never
         self.session = session ?? URLSession(configuration: setup)
         do { accounts = try vault.load() } catch { say(t("Tes comptes sont illisibles. Ils ont été mis de côté."), good: false) }
-        if accounts.count == 1 { opened = accounts[0].id }
+    }
+
+    /// On revient toujours sur la liste des comptes, sauf après un aller-retour rapide dans une autre application.
+    func leave(at now: Date = Date()) { left = now }
+
+    func comeBack(at now: Date = Date()) {
+        if let left, now.timeIntervalSince(left) >= 60 { opened = nil }
+        left = nil
     }
 
     // MARK: - Comptes
@@ -86,16 +94,23 @@ final class Store {
     private func freeName(_ name: String) -> String {
         let base = name.isEmpty ? "Basic-Fit" : name
         var next = base, n = 2
-        while accounts.contains(where: { $0.title == next }) {
+        while accounts.contains(where: { $0.title.caseInsensitiveCompare(next) == .orderedSame }) {
             next = "\(base) \(n)"
             n += 1
         }
         return next
     }
 
+    /// Attend que l'action en cours sur ce compte se termine.
+    private func turn(_ id: UUID) async {
+        for _ in 0..<125 where busy[id] != nil { try? await Task.sleep(for: .milliseconds(200)) }
+    }
+
     /// Lance une action sur un compte, si aucune autre n'y est en cours. iOS laisse le temps de finir si on quitte l'application.
     private func job(_ id: UUID, _ text: String, quiet: Bool = false, _ action: @escaping () async throws -> Void) async {
-        guard busy[id] == nil, !offline else { return }
+        guard !offline else { return }
+        if !quiet { await turn(id) } // une vérification silencieuse ne doit pas faire ignorer un appui
+        guard busy[id] == nil else { return quiet ? () : say(t("Une action est déjà en cours sur ce compte."), good: false) }
         busy[id] = text
         let time = UIApplication.shared.beginBackgroundTask()
         defer {
@@ -139,17 +154,23 @@ final class Store {
         if let target, let known = self[target], known.id != same?.id, known.hasCode || !known.member.isEmpty {
             throw Problem.text("Ce n’est pas le même compte Basic-Fit. Utilise « Ajouter un compte ».")
         }
-        let isNew = same == nil && target == nil
+        let isNew = same == nil && self[account.id] == nil // le compte a pu être supprimé pendant la connexion
         if let same, same.id != account.id { // déjà importé du PC : on garde son appareil, donc le même QR
             account = same
             guest = Client(tokens: guest.tokens, device: same.pass.device, secure: same.secure, session: session)
             info = try await guest.info()
         }
         let id = account.id
+        if id != wait {
+            await turn(id)
+            busy[id] = t("Connexion")
+        }
+        defer { busy[id] = nil }
         if isNew {
             account.label = freeName(info.name)
             accounts.append(account)
         }
+        clients[id]?.save = { _ in } // l'ancienne connexion ne doit plus rien enregistrer
         vault.keep(guest.tokens!, for: id)
         guest.save = { [vault] in vault.keep($0, for: id) }
         clients[id] = guest
@@ -228,6 +249,7 @@ final class Store {
             $0.pass.visits = visits.sorted { ($0.day, $0.hour) > ($1.day, $1.hour) }
             $0.key = parts.key
             $0.source = parts.gist ? parts.fragment : nil
+            if let added = Day.date(pass.added) { $0.added = added }
         }
         adding = false
         opened = id
@@ -253,7 +275,8 @@ final class Store {
             let info = try await client.info()
             apply(info, to: id)
             let from = Calendar.current.date(byAdding: .day, value: -7, to: Date())!
-            let fresh = Set(try await client.visits(from: from)).subtracting(self[id]?.pass.visits ?? [])
+            let known = Set((self[id]?.pass.visits ?? []).map { $0.day + $0.hour })
+            let fresh = Set(try await client.visits(from: from)).filter { !known.contains($0.day + $0.hour) }
             if !fresh.isEmpty {
                 edit(id) {
                     $0.pass.visits = ($0.pass.visits + fresh).sorted { ($0.day, $0.hour) > ($1.day, $1.hour) }
@@ -264,6 +287,11 @@ final class Store {
             if friendsState[id] == "expired" { friendsState[id] = nil }
         }
         warn(id)
+    }
+
+    /// Depuis la liste : l'état de chaque QR est vérifié, un compte après l'autre.
+    func checkAll() async {
+        for id in accounts.map(\.id) where !Task.isCancelled { await check(id, every: 600) }
     }
 
     func refresh(_ id: UUID) async {
@@ -288,7 +316,10 @@ final class Store {
         await job(id, quiet ? "" : t("Actualisation"), quiet: quiet) { [self] in
             let pass = try await Link.load(parts, session: session)
             guard pass.card == self[id]?.pass.card else { throw Problem.link }
-            edit(id) { $0.pass = pass }
+            edit(id) {
+                if $0.pass.device != pass.device { $0.qr = .unknown }
+                $0.pass = pass
+            }
             remind(id)
             if !quiet { say(t("À jour")) }
         }
@@ -385,7 +416,7 @@ final class Store {
     func rename(_ id: UUID, _ name: String) {
         let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(20))
         guard !name.isEmpty else { return }
-        if accounts.contains(where: { $0.id != id && $0.title == name }) { return say(t("Un autre compte porte déjà ce nom."), good: false) }
+        if accounts.contains(where: { $0.id != id && $0.title.caseInsensitiveCompare(name) == .orderedSame }) { return say(t("Un autre compte porte déjà ce nom."), good: false) }
         edit(id) { $0.label = name }
     }
 
@@ -410,6 +441,7 @@ final class Store {
     func remove(_ id: UUID) {
         if opened == id { opened = nil }
         accounts.removeAll { $0.id == id }
+        clients[id]?.save = { _ in } // une action en cours ne doit pas réenregistrer sa connexion
         clients[id] = nil
         checked[id] = nil
         friendsState[id] = nil

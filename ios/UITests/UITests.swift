@@ -50,6 +50,22 @@ final class UITests: XCTestCase {
         shot("10-reglages")
     }
 
+    func testRenameFromTheList() {
+        let app = open()
+        XCTAssertTrue(app.staticTexts["Camille"].waitForExistence(timeout: 20))
+        app.staticTexts["Camille"].press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Renommer"].waitForExistence(timeout: 5))
+        shot("17-appui-long")
+        app.buttons["Renommer"].tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        shot("18-renommer")
+        field.tap()
+        field.typeText(" B")
+        app.alerts.buttons["Enregistrer"].tap()
+        XCTAssertTrue(app.staticTexts["Camille B"].waitForExistence(timeout: 5))
+    }
+
     func testDarkEnglish() {
         let app = open(lang: "en", theme: "dark")
         XCTAssertTrue(app.staticTexts["Sacha"].waitForExistence(timeout: 20))

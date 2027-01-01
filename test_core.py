@@ -391,6 +391,15 @@ class Window(unittest.TestCase):
         app.current['data']['card'] = ''
         self.assertEqual((app.state()['account']['ready'], app.state()['account']['scan']), ('none', ''))
 
+    def test_removed_account_leaves_nothing_to_the_next(self):
+        first, second = account(label='Un'), account(label='Deux')
+        app = self.app(first, second)
+        app.friends_state[id(first)] = 'expired', 1
+        app.run('remove')
+        self.assertEqual([p['label'] for p in app.profiles], ['Deux'])
+        self.assertNotIn(id(first), app.friends_state)
+        self.assertIs(app.current, second)
+
     def test_scan_link(self):
         p = account()
         p['data']['visits'] = [[f'20{y}-{m:02}-{d:02}', f'1{d % 10}:{m + 20}', f'Club {d * m * y}'] for y in (24, 25, 26) for m in range(1, 13) for d in range(1, 28)]

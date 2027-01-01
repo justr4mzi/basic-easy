@@ -14,6 +14,8 @@ struct BasicEasyApp: App {
         #else
         _store = State(initialValue: Store())
         #endif
+        let store = _store.wrappedValue
+        Notices.shared.open = { id in if store[id] != nil { store.opened = id } }
     }
 
     var body: some Scene {
@@ -25,7 +27,8 @@ struct BasicEasyApp: App {
                     store.question = Question(title: t("Importer ce compte ?"), text: t("Un lien demande à ajouter un compte dans Basic Easy."),
                                               action: t("Importer")) { Task { await store.bring(address.absoluteString) } }
                 }
-                .onChange(of: phase) {
+                .onChange(of: phase) { old, _ in
+                    if phase == .background { store.leave() } else if old == .background { store.comeBack() }
                     if phase == .active, let id = store.opened { Task { await store.check(id, every: 60) } }
                 }
         }
@@ -111,7 +114,10 @@ struct Welcome: View {
 
 struct Accounts: View {
     @Environment(Store.self) private var store
+    @Environment(\.scenePhase) private var phase
     @State private var settings = false
+    @State private var renaming: UUID?
+    @State private var name = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -127,6 +133,10 @@ struct Accounts: View {
                         .listRowInsets(EdgeInsets(top: 5, leading: 20, bottom: 5, trailing: 20))
                         .listRowSeparator(.hidden).listRowBackground(Color.clear)
                         .contextMenu {
+                            Button(t("Renommer"), systemImage: "pencil") {
+                                name = account.title
+                                renaming = account.id
+                            }
                             Button(t("Supprimer"), systemImage: "trash", role: .destructive) { store.askRemove(account.id) }
                         }
                 }
@@ -135,6 +145,12 @@ struct Accounts: View {
             .listStyle(.plain).scrollContentBackground(.hidden)
         }
         .sheet(isPresented: $settings) { SettingsView() }
+        .alert(t("Renommer"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { id in
+            TextField(t("Nom affiché"), text: $name)
+            Button(t("Enregistrer")) { store.rename(id, name) }
+            Button(t("Annuler"), role: .cancel) {}
+        }
+        .task(id: phase) { if phase == .active { await store.checkAll() } }
     }
 
     private func row(_ account: Account) -> some View {

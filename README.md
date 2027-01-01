@@ -6,7 +6,7 @@
 
 **Tes visites Basic-Fit et ton QR d'entrée, sur ton téléphone, sans serveur intermédiaire.**
 
-[Ouvrir la page web](https://justr4mzi.github.io/basic-easy/) · [Télécharger pour Windows](../../releases)
+[Télécharger pour Windows et iPhone](../../releases/latest) · [Ouvrir la page web](https://justr4mzi.github.io/basic-easy/)
 
 </div>
 
@@ -19,10 +19,11 @@
 |---|---|
 | **QR d'entrée** | Calculé sur le téléphone, renouvelé toutes les 5 secondes, en plein écran, avec l'écran maintenu allumé |
 | **Aperçu** | Nombre de visites, graphique des 7 derniers jours et dernières entrées |
-| **Plusieurs comptes** | Un profil par compte sur le PC ; chaque compte garde sa propre liste d'amis |
+| **Plusieurs comptes** | Sur le PC et dans l'application iPhone ; chaque compte garde sa propre connexion, son QR et sa liste d'amis |
+| **4 semaines par compte** | Le nombre de jours restants, avec un rappel sur l'iPhone 3 jours avant la fin |
 | **Code à scanner** | Ton iPhone scanne l'écran du PC et ton compte s'ouvre ; ou copie le lien privé |
 | **Synchronisation** | Facultative, par un Gist GitHub chiffré : le lien reste le même après chaque mise à jour |
-| **Amis** | Dans l'application Windows : ton invitation prête à envoyer et ta liste d'amis, mise à jour toute seule |
+| **Amis** | Dans les applications Windows et iPhone : ton invitation prête à envoyer et ta liste d'amis, mise à jour toute seule |
 | **Mode sombre** | Un interrupteur dans l'application Windows ; la page web suit le téléphone |
 | **Alerte QR** | À l'ouverture, l'application Windows vérifie auprès de Basic-Fit que ton QR est toujours actif, sans rien modifier |
 | **Rappels** | L'heure de ta prochaine entrée (3 heures) et de ta prochaine gourde (15 minutes). L'entrée est détectée seule tant que l'application Windows est ouverte ; sinon, un bouton sur le téléphone |
@@ -40,7 +41,17 @@
 
 Si tu fais un test antivirus, il peut y avoir quelques faux positifs : l'exécutable est récent et n'est pas signé. Le code source est public.
 
-### 2. Sur le téléphone
+### 2. Sur l'iPhone, avec l'application
+
+Il faut [SideStore](https://sidestore.io) et iOS 17 ou plus récent.
+
+1. Télécharge `BasicEasy.ipa` depuis les [Releases](../../releases/latest), puis dans SideStore : **My Apps**, **+**, et choisis le fichier.
+2. Touche **Ajouter un compte**, puis **Scanner le code du PC** (onglet **Téléphone** sur le PC), ou connecte-toi directement à Basic-Fit.
+3. Garde le doigt appuyé sur un compte pour le renommer ou le supprimer.
+
+Avec un identifiant Apple gratuit, SideStore doit renouveler l'application tous les 7 jours. Les comptes restent enregistrés.
+
+### 3. Sans application, avec la page web
 
 1. Sur le PC, ouvre **Téléphone** et scanne le code avec l'appareil photo. Tu peux aussi copier le lien et te l'envoyer.
 2. Une fois ton QR affiché, touche **Installer** et ajoute la page à l'écran d'accueil : ton compte passe dans l'icône.
@@ -79,6 +90,7 @@ Ultimate : un ami à chaque séance. Premium : un ami par semaine, ou à chaque 
 - **Mot de passe** : saisi uniquement sur le site de Basic-Fit, jamais dans l'application.
 - **Retour de connexion** : pendant la connexion seulement, Windows associe l'adresse `com.basicfit.trainingapp:` à Basic Easy. L'association est retirée juste après.
 - **Sur le PC** : les jetons de connexion et les profils sont chiffrés avec ton compte Windows (DPAPI), dans `%LOCALAPPDATA%\BasicEasy`.
+- **Application iPhone** : les comptes sont dans un fichier protégé par iOS, les jetons de connexion dans le trousseau. Elle parle directement à Basic-Fit, et à GitHub seulement si un compte suit le PC.
 - **Dans le lien** : prénom, formule, club, date d'abonnement, numéro de carte, identifiant d'appareil et visites, chiffrés en AES-GCM. Aucun jeton de connexion.
 - **La clé** se trouve après le `#` du lien : le navigateur ne l'envoie pas au serveur.
 - **Sur le téléphone** : les données restent dans le stockage du navigateur. **Effacer sur cet appareil** les supprime, sans révoquer les liens déjà envoyés.
@@ -123,6 +135,7 @@ Après toute modification de la page web, lance `python version.py` avant de pub
 |---|---|
 | `BasicEasy.py` | Application Windows : fenêtre et actions |
 | `desktop/` | Affichage de l'application Windows, traduction anglaise et police |
+| `ios/` | Application iPhone ; l'IPA est fabriquée par GitHub Actions |
 | `core.py` | Profils chiffrés, connexion, visites, liens, Gist et activation du QR |
 | `index.html`, `app.css`, `app.js` | Page web, servie par GitHub Pages |
 | `sw.js`, `version.py` | Cache hors ligne et son numéro de version |

@@ -41,7 +41,7 @@ ROOT = Path(os.environ['LOCALAPPDATA']) / 'BasicEasy'
 OLD_ROOT = Path(os.environ['LOCALAPPDATA']) / 'FitCarnet'
 FILE = ROOT / 'profils.dat'
 CHOICES = ROOT / 'preferences.json'
-VERSION = '1.0.0'
+VERSION = '1.0.1'
 RELEASES = 'https://github.com/justr4mzi/basic-easy/releases'
 
 DEVICE_RE = re.compile(r'J[0-9a-f]{36}')

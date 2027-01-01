@@ -149,6 +149,7 @@ const views={
       h('div',{class:'phone'},h('div',{class:'code'},qr(a.scan)),
         h('div',{},h('h2',{},'Scanne avec l’appareil photo'),
           h('ol',{class:'steps'},['Ouvre l’appareil photo de ton iPhone et vise le code.','Touche le lien : ton compte s’ouvre dans Safari.','Touche Partager, puis « Sur l’écran d’accueil ».'].map(t=>h('li',{},h('span',{},t)))),
+          h('p',{class:'mute',style:'margin:0 0 14px'},'Tu as l’application iPhone ? Dans Basic Easy, touche Ajouter un compte, puis Scanner le code du PC.'),
           btn('Copier le lien',()=>call('copy_link'),'','copy'),
           h('p',{class:'mute',style:'margin-top:14px;font-size:13px'},'Ce code et ce lien ouvrent ton compte. Ne les montre à personne.'))),
       h('section',{class:'card strip',style:'margin-top:28px'},h('span',{class:'tile'},icon('refresh')),h('div',{},h('h2',{},'Mise à jour automatique'),h('p',{class:'mute'},a.gist?'Ton téléphone suit chaque actualisation faite ici.':'Tes séances suivent sur le téléphone. Il faut un compte GitHub.')),

@@ -179,6 +179,72 @@ final class Tests: XCTestCase {
         XCTAssertNotEqual(store.accounts[0].pass.device, before)
     }
 
+    private func settle(_ store: Store) async throws {
+        for _ in 0..<100 where !store.busy.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+    }
+
+    /// Deux comptes sur le même iPhone : appareils, connexions et données ne se mélangent jamais.
+    func testTwoAccountsStayApart() async throws {
+        let store = store()
+        try await signIn(store)
+        try await settle(store)
+        Fake.answers["/token"] = (200, #"{"access_token":"b.eyJleHAiOjk5OTk5OTk5OTl9.c","refresh_token":"autre"}"#)
+        Fake.answers["/api/member/info"] = (200, info(card: "V9", member: "M9", active: false))
+        try await signIn(store)
+        try await settle(store)
+        XCTAssertEqual(store.accounts.map(\.title), ["Zoé", "Zoé 2"])
+        let (a, b) = (store.accounts[0], store.accounts[1])
+        XCTAssertNotEqual(a.pass.device, b.pass.device)
+        XCTAssertNotEqual(a.secure, b.secure)
+        XCTAssertNotEqual(a.key, b.key)
+        XCTAssertEqual([a.pass.card, b.pass.card], ["V004821", "V9"])
+        XCTAssertEqual([a.qr, b.qr], [.active, .active])
+        XCTAssertEqual(store.vault.tokens(a.id)?.refresh, "r2")
+        XCTAssertEqual(store.vault.tokens(b.id)?.refresh, "autre")
+        XCTAssertEqual(Fake.calls.last { $0.0 == "/api/member/deviceInfo" }?.1["Device-Id"], b.pass.device)
+        Fake.calls = []
+        Fake.answers["/api/member/info"] = (200, info())
+        await store.check(a.id)
+        XCTAssertEqual(Fake.calls.last { $0.0 == "/api/member/info" }?.1["Device-Id"], a.pass.device)
+        XCTAssertEqual(Fake.calls.last { $0.0 == "/api/member/info" }?.1["Authorization"], "Bearer a.eyJleHAiOjk5OTk5OTk5OTl9.c")
+        store.remove(a.id)
+        XCTAssertEqual(store.vault.tokens(b.id)?.refresh, "autre")
+        XCTAssertEqual(self.store().accounts, store.accounts)
+    }
+
+    func testOpensOnTheListAndRenames() async throws {
+        let first = store()
+        await first.bring(pcLink)
+        let store = store(), id = store.accounts[0].id
+        XCTAssertNil(store.opened) // même avec un seul compte
+        store.opened = id
+        store.leave(at: Date(timeIntervalSinceNow: -20))
+        store.comeBack()
+        XCTAssertEqual(store.opened, id)
+        store.leave(at: Date(timeIntervalSinceNow: -90))
+        store.comeBack()
+        XCTAssertNil(store.opened)
+        store.rename(id, "  Salle  ")
+        XCTAssertEqual(self.store().accounts[0].title, "Salle")
+        store.rename(id, "   ")
+        XCTAssertEqual(store.accounts[0].title, "Salle")
+    }
+
+    /// « Actualiser » pendant une vérification silencieuse attend son tour au lieu d'être ignoré.
+    func testTapDuringSilentCheckIsNotLost() async throws {
+        let store = store()
+        try await signIn(store)
+        try await settle(store)
+        let id = store.accounts[0].id
+        Fake.calls = []
+        async let silent: Void = store.check(id)
+        await Task.yield()
+        await store.refresh(id)
+        await silent
+        XCTAssertGreaterThanOrEqual(Fake.count("/api/member/info"), 2)
+        XCTAssertEqual(store.toast?.text, "À jour")
+    }
+
     func testRemoveForgetsEverything() async throws {
         let store = store()
         try await signIn(store)

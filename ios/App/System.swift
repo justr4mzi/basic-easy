@@ -94,6 +94,14 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .sound]
     }
+
+    /// Toucher un rappel ouvre directement le bon compte.
+    @MainActor var open: (UUID) -> Void = { _ in }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard let id = UUID(uuidString: String(response.notification.request.identifier.suffix(36))) else { return }
+        await open(id)
+    }
 }
 
 /// Appareil photo qui lit le code affiché par BasicEasy.exe.

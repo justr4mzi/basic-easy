@@ -22,6 +22,8 @@ enum Words {
 
     static let list: [String: String] = [
         "Mon QR": "My QR",
+        "Renommer": "Rename",
+        "Enregistrer": "Save",
         "Séances": "Visits",
         "Amis": "Friends",
         "Compte": "Account",

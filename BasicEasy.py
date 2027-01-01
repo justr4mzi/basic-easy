@@ -256,6 +256,7 @@ class App:
         try:
             self.profiles[:] = [x for x in self.profiles if x is not p]
             self.save()
+            self.friends_state.pop(id(p), None)  # Python peut redonner ce numéro au prochain compte ajouté
             self.current = self.profiles[0] if self.profiles else None
         finally:
             self.work.release()

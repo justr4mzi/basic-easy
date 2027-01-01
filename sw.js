@@ -1,5 +1,5 @@
 // La version change avec le contenu des fichiers : lance « python version.py » avant de publier.
-const CACHE='basiceasy-40027fe54d71';
+const CACHE='basiceasy-42c3e8dc943f';
 const FILES=['./','app.css','app.js','english.js','qr.js','mark.svg','wide.svg','icon-192.png','icon-512.png','desktop/archivo.woff2','manifest.webmanifest'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE)
   .then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting())));
